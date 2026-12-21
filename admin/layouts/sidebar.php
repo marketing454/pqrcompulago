@@ -70,6 +70,22 @@ if (isset($pdo)) {
                 <span>Configuración</span>
             </div>
         </a>
+
+        <div class="menu-category-label">Accesos rápidos</div>
+
+        <a href="../index.php#viewCreate" class="menu-item menu-item-quick-link">
+            <div class="menu-item-left">
+                <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
+                <span>Realizar una PQR</span>
+            </div>
+        </a>
+
+        <a href="../index.php?modo=consultar#viewSearch" class="menu-item menu-item-quick-link">
+            <div class="menu-item-left">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <span>Consultar una PQR</span>
+            </div>
+        </a>
     </nav>
 
     <div class="sidebar-footer">

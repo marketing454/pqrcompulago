@@ -13,6 +13,7 @@ function config_env(string $name, ?string $default = null): ?string
 
 define('APP_ENV', strtolower(config_env('APP_ENV', 'development')));
 define('IS_PRODUCTION', APP_ENV === 'production');
+define('TRUSTED_PROXY_IPS', array_map('trim', explode(',', config_env('TRUSTED_PROXY_IPS', ''))));
 
 define('DB_HOST', config_env('DB_HOST', 'db'));
 define('DB_NAME', config_env('DB_NAME', 'pqr_db'));

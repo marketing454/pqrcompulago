@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="../public/css/loading.css">
     <script src="../public/js/loading.js" defer></script>
+    <script src="../public/js/admin-navigation.js" defer></script>
     <style>
         :root {
             /* Compulago Official Palette */
@@ -21,9 +22,8 @@
             --compu-green-soft: rgba(176, 200, 11, 0.12);
             --compu-green-gradient: linear-gradient(135deg, #b0c80b 0%, #6e8800 100%);
             
-            /* Slate Dark Mode Elements */
-            --sidebar-bg: #0b1329;
-            --sidebar-card: #131f3d;
+            /* Sidebar */
+            --sidebar-bg: #18181b;
             --sidebar-border: rgba(255, 255, 255, 0.08);
             
             /* Admin Canvas */
@@ -125,7 +125,7 @@
             font-weight: 800;
             text-transform: uppercase;
             letter-spacing: 1px;
-            color: #475569;
+            color: #a1a1aa;
             padding: 12px 10px 6px;
         }
 
@@ -134,7 +134,7 @@
             display: flex; 
             align-items: center; 
             justify-content: space-between;
-            color: #94a3b8; 
+            color: #d4d4d8;
             text-decoration: none; 
             font-size: 0.88rem;
             font-weight: 600;
@@ -158,6 +158,15 @@
             color: #ffffff; 
             background: rgba(255, 255, 255, 0.06); 
             transform: translateX(3px);
+        }
+
+        .menu-item-quick-link i {
+            color: var(--compu-green);
+        }
+
+        .menu-item-quick-link:focus-visible {
+            outline: 2px solid var(--compu-green);
+            outline-offset: -2px;
         }
 
         .menu-item.active { 

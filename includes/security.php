@@ -27,7 +27,8 @@ function secure_session_start(): void
     ini_set('session.use_only_cookies', '1');
 
     $is_https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-    $is_forwarded_https = ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
+    $is_forwarded_https = is_trusted_proxy($_SERVER['REMOTE_ADDR'] ?? '')
+        && ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https';
 
     session_name('PQRSESSID');
     session_set_cookie_params([
@@ -66,9 +67,23 @@ function verify_csrf_token(?string $token): bool
         && hash_equals($_SESSION['csrf_token'], $token);
 }
 
+function is_trusted_proxy(string $address): bool
+{
+    return filter_var($address, FILTER_VALIDATE_IP) !== false
+        && in_array($address, TRUSTED_PROXY_IPS, true);
+}
+
 function client_ip(): string
 {
-    return filter_var($_SERVER['REMOTE_ADDR'] ?? 'unknown', FILTER_VALIDATE_IP) ?: 'unknown';
+    $peer = filter_var($_SERVER['REMOTE_ADDR'] ?? '', FILTER_VALIDATE_IP) ?: 'unknown';
+    if (!is_trusted_proxy($peer)) {
+        return $peer;
+    }
+
+    $forwarded = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+    $client = trim(end($forwarded));
+
+    return filter_var($client, FILTER_VALIDATE_IP) ?: $peer;
 }
 
 function rate_limit(string $bucket, string $key, int $limit, int $window_seconds): bool

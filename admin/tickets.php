@@ -152,7 +152,7 @@ include 'layouts/sidebar.php';
     <?php include 'layouts/topnav.php'; ?>
 
     <div class="card" style="padding: 1.2rem 1.6rem;">
-        <form id="filtersForm" class="filters-bar" onsubmit="event.preventDefault(); applyFilters();" style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
+        <form id="filtersForm" class="filters-bar" method="GET" style="display: flex; gap: 14px; align-items: center; flex-wrap: wrap;">
             <div style="flex: 1; min-width: 240px; position: relative;">
                 <input type="text" id="searchInput" name="search" class="form-control" placeholder="🔍 Buscar por radicado, cliente, documento o asunto..." value="<?php echo htmlspecialchars($search_query); ?>" autocomplete="off">
                 <span id="searchSpinner" style="display: none; position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--compu-green-dark); font-size: 0.85rem;">
@@ -181,7 +181,7 @@ include 'layouts/sidebar.php';
                 </select>
             </div>
 
-            <button type="button" id="clearBtn" class="btn btn-outline" onclick="resetFilters()" style="<?php echo ($status_filter || $type_filter || $search_query) ? '' : 'display: none;'; ?> padding: 9px 14px;">
+            <button type="button" id="clearBtn" class="btn btn-outline" style="<?php echo ($status_filter || $type_filter || $search_query) ? '' : 'display: none;'; ?> padding: 9px 14px;">
                 <i class="fa-solid fa-rotate-left"></i> Limpiar
             </button>
 
@@ -213,10 +213,10 @@ include 'layouts/sidebar.php';
         </div>
     </div>
 
-<?php include 'layouts/footer.php'; ?>
-
-<script>
+<script data-admin-page-script>
+(() => {
     let debounceTimer = null;
+    let filterRequest;
 
     const searchInput = document.getElementById('searchInput');
     const statusSelect = document.getElementById('statusSelect');
@@ -228,6 +228,11 @@ include 'layouts/sidebar.php';
 
     // Función principal para aplicar filtros por AJAX
     function applyFilters() {
+        clearTimeout(debounceTimer);
+        filterRequest?.abort();
+        const request = new AbortController();
+        filterRequest = request;
+
         const search = searchInput.value.trim();
         const status = statusSelect.value;
         const type = typeSelect.value;
@@ -242,9 +247,6 @@ include 'layouts/sidebar.php';
         // Mostrar spinner y atenuar tabla
         searchSpinner.style.display = 'inline-block';
         ticketsTbody.style.opacity = '0.5';
-        if (window.PqrLoading) {
-            window.PqrLoading.show('Actualizando tickets...');
-        }
 
         const params = new URLSearchParams({
             ajax: '1',
@@ -257,23 +259,21 @@ include 'layouts/sidebar.php';
         const newUrl = `${window.location.pathname}?search=${encodeURIComponent(search)}&status=${encodeURIComponent(status)}&type=${encodeURIComponent(type)}`;
         window.history.replaceState({}, '', newUrl);
 
-        fetch(`tickets.php?${params.toString()}`)
+        fetch(`tickets.php?${params.toString()}`, { signal: request.signal })
             .then(res => res.json())
             .then(data => {
-                if (data.success) {
+                if (!request.signal.aborted && data.success) {
                     ticketsTbody.innerHTML = data.html;
                     resultsCount.textContent = data.count;
                 }
             })
             .catch(err => {
-                console.error('Error al filtrar tickets:', err);
+                if (!request.signal.aborted) console.error('Error al filtrar tickets:', err);
             })
             .finally(() => {
+                if (request.signal.aborted) return;
                 searchSpinner.style.display = 'none';
                 ticketsTbody.style.opacity = '1';
-                if (window.PqrLoading) {
-                    window.PqrLoading.hide();
-                }
             });
     }
 
@@ -288,12 +288,23 @@ include 'layouts/sidebar.php';
     // Event listeners para cambios inmediatos en los selectores
     statusSelect.addEventListener('change', applyFilters);
     typeSelect.addEventListener('change', applyFilters);
+    document.getElementById('filtersForm').addEventListener('submit', event => {
+        event.preventDefault();
+        applyFilters();
+    });
 
     // Función para restablecer todos los filtros
-    function resetFilters() {
+    clearBtn.addEventListener('click', () => {
         searchInput.value = '';
         statusSelect.value = '';
         typeSelect.value = '';
         applyFilters();
-    }
+    });
+
+    document.addEventListener('pqr:moduleleave', () => {
+        clearTimeout(debounceTimer);
+        filterRequest?.abort();
+    }, { once: true });
+})();
 </script>
+<?php include 'layouts/footer.php'; ?>

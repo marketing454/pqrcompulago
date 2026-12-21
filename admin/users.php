@@ -210,9 +210,7 @@ include 'layouts/sidebar.php';
         </div>
     </div>
 
-<?php include 'layouts/footer.php'; ?>
-
-<script>
+<script data-admin-page-script>
 function openUserModal() {
     document.getElementById('userModal').style.display = 'flex';
 }
@@ -220,3 +218,4 @@ function closeUserModal() {
     document.getElementById('userModal').style.display = 'none';
 }
 </script>
+<?php include 'layouts/footer.php'; ?>

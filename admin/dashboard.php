@@ -6,7 +6,6 @@ $page_title = "Dashboard Operativo";
 
 // Período seleccionado para las métricas y los gráficos.
 $periods = [
-    'all' => ['label' => 'Histórico', 'short' => 'Todo', 'icon' => 'fa-layer-group'],
     'today' => ['label' => 'Hoy', 'short' => 'Hoy', 'icon' => 'fa-calendar-day'],
     'yesterday' => ['label' => 'Ayer', 'short' => 'Ayer', 'icon' => 'fa-calendar-minus'],
     'week' => ['label' => 'Última semana', 'short' => '1 semana', 'icon' => 'fa-calendar-week'],
@@ -14,10 +13,11 @@ $periods = [
     'quarter' => ['label' => 'Últimos 3 meses', 'short' => '3 meses', 'icon' => 'fa-calendar-days'],
     'half_year' => ['label' => 'Últimos 6 meses', 'short' => '6 meses', 'icon' => 'fa-calendar-days'],
     'year' => ['label' => 'Último año', 'short' => '1 año', 'icon' => 'fa-calendar-check'],
+    'five_years' => ['label' => 'Últimos 5 años', 'short' => '5 años', 'icon' => 'fa-layer-group'],
 ];
 
-$requested_period = $_GET['period'] ?? 'all';
-$period_key = is_string($requested_period) && isset($periods[$requested_period]) ? $requested_period : 'all';
+$requested_period = $_GET['period'] ?? 'week';
+$period_key = is_string($requested_period) && isset($periods[$requested_period]) ? $requested_period : 'week';
 $period = $periods[$period_key];
 
 $today = new DateTimeImmutable('today');
@@ -32,49 +32,23 @@ $months_before = static function (int $months) use ($today): DateTimeImmutable {
     );
 };
 
-$period_start = null;
-$period_end = null;
+$period_start = match ($period_key) {
+    'today' => $today,
+    'yesterday' => $today->modify('-1 day'),
+    'week' => $today->modify('-6 days'),
+    'month' => $months_before(1),
+    'quarter' => $months_before(3),
+    'half_year' => $months_before(6),
+    'year' => $months_before(12),
+    'five_years' => $months_before(60),
+};
+$period_end = $period_key === 'yesterday' ? $today : $today->modify('+1 day');
 
-switch ($period_key) {
-    case 'today':
-        $period_start = $today;
-        $period_end = $today->modify('+1 day');
-        break;
-    case 'yesterday':
-        $period_start = $today->modify('-1 day');
-        $period_end = $today;
-        break;
-    case 'week':
-        $period_start = $today->modify('-6 days');
-        $period_end = $today->modify('+1 day');
-        break;
-    case 'month':
-        $period_start = $months_before(1);
-        $period_end = $today->modify('+1 day');
-        break;
-    case 'quarter':
-        $period_start = $months_before(3);
-        $period_end = $today->modify('+1 day');
-        break;
-    case 'half_year':
-        $period_start = $months_before(6);
-        $period_end = $today->modify('+1 day');
-        break;
-    case 'year':
-        $period_start = $months_before(12);
-        $period_end = $today->modify('+1 day');
-        break;
-}
-
-$ticket_scope = '1=1';
-$scope_params = [];
-if ($period_start !== null && $period_end !== null) {
-    $ticket_scope = 'created_at >= ? AND created_at < ?';
-    $scope_params = [
-        $period_start->format('Y-m-d H:i:s'),
-        $period_end->format('Y-m-d H:i:s')
-    ];
-}
+$ticket_scope = 'created_at >= ? AND created_at < ?';
+$scope_params = [
+    $period_start->format('Y-m-d H:i:s'),
+    $period_end->format('Y-m-d H:i:s')
+];
 
 $count_tickets = static function (string $extra_scope = '', array $extra_params = []) use ($pdo, $ticket_scope, $scope_params): int {
     $where = $ticket_scope;
@@ -118,19 +92,7 @@ $month_names = [1 => 'Ene', 2 => 'Feb', 3 => 'Mar', 4 => 'Abr', 5 => 'May', 6 =>
 $volume_labels = [];
 $volume_data = [];
 
-if ($period_start === null) {
-    foreach ($volume_counts as $bucket => $total) {
-        $bucket_date = DateTimeImmutable::createFromFormat('!Y-m-d', $bucket);
-        if (!$bucket_date) {
-            continue;
-        }
-
-        $volume_labels[] = $volume_granularity === 'month'
-            ? $month_names[(int)$bucket_date->format('n')] . ' ' . $bucket_date->format('Y')
-            : $bucket_date->format('d') . ' ' . $month_names[(int)$bucket_date->format('n')];
-        $volume_data[] = $total;
-    }
-} elseif ($volume_granularity === 'day') {
+if ($volume_granularity === 'day') {
     for ($cursor = $period_start; $cursor < $period_end; $cursor = $cursor->modify('+1 day')) {
         $bucket = $cursor->format('Y-m-d');
         $volume_labels[] = $cursor->format('d') . ' ' . $month_names[(int)$cursor->format('n')];
@@ -163,7 +125,7 @@ include 'layouts/head.php';
 include 'layouts/sidebar.php';
 ?>
 
-<style>
+<style data-admin-page-style>
     .dashboard-period-filter {
         position: relative;
         z-index: 20;
@@ -547,14 +509,14 @@ include 'layouts/sidebar.php';
         </div>
     </div>
 
-<?php include 'layouts/footer.php'; ?>
-
 <!-- Chart.js -->
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script>
+<script data-admin-page-script>
+(() => {
+    if (!window.Chart) return;
     // 1. Gráfico Doughnut de Estados
     const ctxStatus = document.getElementById('statusChart').getContext('2d');
-    new Chart(ctxStatus, {
+    const statusChart = new Chart(ctxStatus, {
         type: 'doughnut',
         data: {
             labels: ['Abiertos', 'En Proceso', 'Resueltos'],
@@ -575,9 +537,9 @@ include 'layouts/sidebar.php';
         }
     });
 
-    // 2. Gráfico Bar/Line de Histórico
+    // 2. Gráfico de volumen del período seleccionado
     const ctxHistory = document.getElementById('historyChart').getContext('2d');
-    new Chart(ctxHistory, {
+    const historyChart = new Chart(ctxHistory, {
         type: 'bar',
         data: {
             labels: <?php echo json_encode($volume_labels, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>,
@@ -600,9 +562,15 @@ include 'layouts/sidebar.php';
             }
         }
     });
+
+    document.addEventListener('pqr:moduleleave', () => {
+        statusChart.destroy();
+        historyChart.destroy();
+    }, { once: true });
+})();
 </script>
 
-<script>
+<script data-admin-page-script>
     (() => {
         const periodSelect = document.querySelector('[data-period-select]');
         if (!periodSelect) return;
@@ -651,17 +619,22 @@ include 'layouts/sidebar.php';
             }
         });
 
+        const listeners = new AbortController();
+        const optionsForPage = { signal: listeners.signal };
+        document.addEventListener('pqr:moduleleave', () => listeners.abort(), { once: true });
+
         document.addEventListener('click', event => {
             if (!periodSelect.contains(event.target)) {
                 setPeriodMenu(false);
             }
-        });
+        }, optionsForPage);
 
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape' && periodSelect.classList.contains('open')) {
                 setPeriodMenu(false);
                 trigger.focus();
             }
-        });
+        }, optionsForPage);
     })();
 </script>
+<?php include 'layouts/footer.php'; ?>

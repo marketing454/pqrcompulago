@@ -28,7 +28,7 @@ include 'layouts/sidebar.php';
     <?php include 'layouts/topnav.php'; ?>
 
     <div class="card" style="padding: 1.2rem 1.6rem;">
-        <form method="GET" style="display: flex; gap: 12px; align-items: center;">
+        <form method="GET" data-admin-get style="display: flex; gap: 12px; align-items: center;">
             <div style="flex: 1;">
                 <input type="text" name="search" class="form-control" placeholder="🔍 Buscar cliente por nombre, correo, teléfono o documento..." value="<?php echo htmlspecialchars($search); ?>">
             </div>

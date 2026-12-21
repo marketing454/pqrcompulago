@@ -301,20 +301,6 @@ textarea {
     line-height: 1.55;
 }
 
-/* Phone Prefix Group */
-.phone-input-group {
-    display: flex;
-    gap: 8px;
-}
-
-.phone-prefix {
-    width: 115px;
-    flex-shrink: 0;
-    background: #f8fafc;
-    font-weight: 600;
-    cursor: pointer;
-}
-
 /* Interactive Category Cards (21st.dev Grid Selector) */
 .type-grid {
     display: grid;
@@ -611,59 +597,6 @@ textarea {
     font-weight: 500;
     cursor: pointer;
     font-family: 'Plus Jakarta Sans', sans-serif;
-}
-
-/* Legal Accordion Cards (Aviso de Privacidad & Tratamiento) */
-.legal-accordion-card {
-    background: #ffffff;
-    border: 1.5px solid #e2e8f0;
-    border-radius: 12px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
-    overflow: hidden;
-    transition: all 0.2s ease;
-}
-
-.legal-accordion-card:hover {
-    border-color: var(--compu-green-bright);
-    background: #fcfef8;
-}
-
-.legal-accordion-header {
-    padding: 16px 22px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    cursor: pointer;
-    font-weight: 700;
-    font-size: 1rem;
-    color: var(--text-primary);
-    user-select: none;
-}
-
-.legal-accordion-header i {
-    font-size: 0.85rem;
-    color: #94a3b8;
-    transition: transform 0.25s ease;
-}
-
-.legal-accordion-card.open .legal-accordion-header i {
-    transform: rotate(90deg);
-    color: var(--compu-green-dark);
-}
-
-.legal-accordion-body {
-    display: none;
-    padding: 0 22px 18px;
-    font-size: 0.88rem;
-    line-height: 1.65;
-    color: var(--text-secondary);
-    border-top: 1px solid #f1f5f9;
-    padding-top: 14px;
-}
-
-.legal-accordion-card.open .legal-accordion-body {
-    display: block;
-    animation: fadeIn 0.25s ease;
 }
 
 /* Shimmer & Glow Submit Button (Compulago Green) */
@@ -1143,53 +1076,4 @@ textarea {
     color: #1f2937;
     line-height: 1.65;
     white-space: pre-line;
-}
-
-/* Acordeón / Desplegable para Restar Importancia a Datos Iniciales */
-.initial-details-accordion {
-    background: #f8fafc;
-    border: 1px solid #e2e8f0;
-    border-radius: var(--radius-sm);
-    overflow: hidden;
-    margin-top: 1rem;
-}
-
-.initial-details-summary {
-    padding: 11px 16px;
-    font-size: 0.8rem;
-    font-weight: 700;
-    color: #64748b;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    user-select: none;
-    transition: background 0.15s ease;
-}
-
-.initial-details-summary:hover {
-    background: #f1f5f9;
-    color: var(--text-primary);
-}
-
-.initial-details-content {
-    padding: 14px 16px;
-    border-top: 1px solid #e2e8f0;
-    font-size: 0.82rem;
-    color: #475569;
-    line-height: 1.55;
-    background: #ffffff;
-}
-
-.initial-meta-row {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-    margin-bottom: 10px;
-}
-
-@media (max-width: 550px) {
-    .initial-meta-row {
-        grid-template-columns: 1fr;
-    }
 }

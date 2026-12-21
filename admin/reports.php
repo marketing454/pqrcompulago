@@ -90,12 +90,12 @@ include 'layouts/sidebar.php';
         </div>
     </div>
 
-<?php include 'layouts/footer.php'; ?>
-
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script>
+<script data-admin-page-script>
+(() => {
+    if (!window.Chart) return;
     const ctx = document.getElementById('reportChart').getContext('2d');
-    new Chart(ctx, {
+    const reportChart = new Chart(ctx, {
         type: 'bar',
         data: {
             labels: <?php echo json_encode($report_labels, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?>,
@@ -118,4 +118,7 @@ include 'layouts/sidebar.php';
             }
         }
     });
+    document.addEventListener('pqr:moduleleave', () => reportChart.destroy(), { once: true });
+})();
 </script>
+<?php include 'layouts/footer.php'; ?>

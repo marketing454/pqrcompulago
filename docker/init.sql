@@ -1,6 +1,4 @@
 -- Base de datos inicial para PQR-Plataforma
-CREATE DATABASE IF NOT EXISTS pqr_db;
-USE pqr_db;
 CREATE TABLE IF NOT EXISTS `users_admin` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
     `name` varchar(100) NOT NULL,
@@ -14,10 +12,10 @@ CREATE TABLE IF NOT EXISTS `users_admin` (
 CREATE TABLE IF NOT EXISTS `tickets` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
     `radicado` varchar(20) NOT NULL,
-    `client_name` varchar(150) NOT NULL,
-    `client_email` varchar(150) NOT NULL,
+    `client_name` varchar(201) NOT NULL,
+    `client_email` varchar(254) NOT NULL,
     `client_phone` varchar(30) NOT NULL,
-    `client_document` varchar(100) DEFAULT NULL,
+    `client_document` varchar(125) DEFAULT NULL,
     `type` varchar(60) NOT NULL,
     `department` varchar(100) DEFAULT NULL,
     `ciudad` varchar(100) DEFAULT NULL,

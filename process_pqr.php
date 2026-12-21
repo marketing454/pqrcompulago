@@ -23,6 +23,10 @@ if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
     reject_pqr_request('Solicitud no válida.', 403);
 }
 
+if (($_POST['check_datos'] ?? null) !== 'on') {
+    reject_pqr_request('Debes autorizar el tratamiento de datos personales para radicar tu solicitud.');
+}
+
 if (!rate_limit('pqr-submit', client_ip(), 5, 3600)) {
     reject_pqr_request('Se alcanzó el límite temporal de solicitudes. Intenta más tarde.', 429);
 }
@@ -61,7 +65,6 @@ $allowed_types = [
     'Otros',
     'Cotización'
 ];
-$allowed_prefixes = ['+57', '+1', '+34', '+52', '+58', '+507'];
 
 $name_pattern = '/^[\p{L}\p{M}][\p{L}\p{M} .\'-]{0,99}$/u';
 $document_pattern = '/^[A-Za-z0-9][A-Za-z0-9 .#-]{0,99}$/';
@@ -75,23 +78,23 @@ if (
     || mb_strlen($direccion) > 500
     || mb_strlen($departamento) > 100
     || mb_strlen($ciudad) > 100
-    || !in_array($phone_prefix, $allowed_prefixes, true)
+    || $phone_prefix !== '+57'
     || !preg_match('/^[0-9 ()-]+$/', $telefono_num)
     || !is_string($phone_digits)
     || strlen($phone_digits) < 7
     || strlen($phone_digits) > 15
     || preg_match('/[\r\n]/', $email)
+    || strlen($email) > 254
     || !filter_var($email, FILTER_VALIDATE_EMAIL)
     || !in_array($tipo_pqr, $allowed_types, true)
     || $comentario === ''
     || mb_strlen($comentario) > 10000
-    || !isset($_POST['check_datos'])
 ) {
     reject_pqr_request('Por favor revisa los datos obligatorios e inténtalo de nuevo.');
 }
 
 $full_name     = trim($nombre . ' ' . $apellido);
-$full_phone    = trim($phone_prefix . ' ' . $telefono_num);
+$full_phone    = $phone_prefix . ' ' . $phone_digits;
 $full_document = $tipo_doc . ' ' . $documento;
 $subject       = $tipo_pqr . ' - ' . $full_name;
 
@@ -212,19 +215,6 @@ try {
     }
 
     $pdo->commit();
-
-    require_once __DIR__ . '/includes/Mailer.php';
-    require_once __DIR__ . '/includes/WhatsAppService.php';
-
-    $mail_sent = Mailer::sendTicketConfirmation($email, $full_name, $radicado);
-    if (!$mail_sent) {
-        error_log('Ticket confirmation email could not be sent for ' . $radicado . '.');
-    }
-    WhatsAppService::sendTicketConfirmation($full_phone, $full_name, $radicado);
-
-    $notification_status = $mail_sent ? '' : '&notification=failed';
-    header('Location: gracias.php?radicado=' . urlencode($radicado) . $notification_status);
-    exit;
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
@@ -240,3 +230,25 @@ try {
     http_response_code(500);
     exit('No fue posible procesar la solicitud. Intenta nuevamente.');
 }
+
+$mail_sent = false;
+try {
+    require_once __DIR__ . '/includes/Mailer.php';
+    $mail_sent = Mailer::sendTicketConfirmation($email, $full_name, $radicado);
+} catch (Throwable $e) {
+    error_log('Ticket confirmation email failed for ' . $radicado . ': ' . $e->getMessage());
+}
+if (!$mail_sent) {
+    error_log('Ticket confirmation email could not be sent for ' . $radicado . '.');
+}
+
+try {
+    require_once __DIR__ . '/includes/WhatsAppService.php';
+    WhatsAppService::sendTicketConfirmation($full_phone, $full_name, $radicado);
+} catch (Throwable $e) {
+    error_log('WhatsApp confirmation failed for ' . $radicado . ': ' . $e->getMessage());
+}
+
+$notification_status = $mail_sent ? '' : '&notification=failed';
+header('Location: gracias.php?radicado=' . urlencode($radicado) . $notification_status);
+exit;

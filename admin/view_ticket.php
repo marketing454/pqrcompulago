@@ -54,12 +54,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$ticket_id, $_SESSION['admin_id'], $message, $is_internal]);
         
         if (!$is_internal) {
-            require_once __DIR__ . '/../includes/Mailer.php';
-            require_once __DIR__ . '/../includes/WhatsAppService.php';
-            
-            $reply_success = Mailer::sendTicketReply($ticket['client_email'], $ticket['client_name'], $ticket['radicado'], $message);
-            WhatsAppService::sendTicketReplyNotification($ticket['client_phone'], $ticket['radicado']);
+            try {
+                require_once __DIR__ . '/../includes/Mailer.php';
+                $reply_success = Mailer::sendTicketReply($ticket['client_email'], $ticket['client_name'], $ticket['radicado'], $message);
+            } catch (Throwable $e) {
+                error_log('Ticket reply email failed for ' . $ticket['radicado'] . ': ' . $e->getMessage());
+            }
             $reply_failed = !$reply_success;
+
+            try {
+                require_once __DIR__ . '/../includes/WhatsAppService.php';
+                WhatsAppService::sendTicketReplyNotification($ticket['client_phone'], $ticket['radicado']);
+            } catch (Throwable $e) {
+                error_log('WhatsApp reply notification failed for ' . $ticket['radicado'] . ': ' . $e->getMessage());
+            }
         }
     }
 
@@ -91,7 +99,7 @@ $fecha_formateada = date('d', $timestamp) . ' ' . $meses[(int)date('m', $timesta
 $hora_formateada = date('H:i', $timestamp) . ' hrs';
 ?>
 
-<style>
+<style data-admin-page-style>
     .ticket-workspace {
         display: grid;
         grid-template-columns: 1fr 340px;
@@ -523,9 +531,7 @@ $hora_formateada = date('H:i', $timestamp) . ' hrs';
 
     </div>
 
-<?php include 'layouts/footer.php'; ?>
-
-<script>
+<script data-admin-page-script>
 function toggleNotice(checkbox) {
     const notice = document.getElementById('emailNotice');
     notice.classList.toggle('is-internal', checkbox.checked);
@@ -538,7 +544,8 @@ function toggleNotice(checkbox) {
         notice.style.background = '#f0f9ff';
         notice.style.borderColor = '#bae6fd';
         notice.style.color = '#0369a1';
-        notice.innerHTML = '<i class="fa-solid fa-paper-plane" style="font-size: 1.1rem;"></i> <span>Al enviar esta respuesta, se despachará automáticamente un correo electrónico oficial a <strong style="text-decoration: underline;"><?php echo htmlspecialchars($ticket['client_email']); ?></strong>.</span>';
+        notice.innerHTML = <?php echo json_encode('<i class="fa-solid fa-paper-plane" style="font-size: 1.1rem;"></i> <span>Al enviar esta respuesta, se despachará automáticamente un correo electrónico oficial a <strong style="text-decoration: underline;">' . htmlspecialchars($ticket['client_email'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</strong>.</span>', JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
     }
 }
 </script>
+<?php include 'layouts/footer.php'; ?>

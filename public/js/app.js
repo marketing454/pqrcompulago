@@ -1,6 +1,14 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // 1. Selector de Tipo de Solicitud (21st.dev Card Grid)
-    initTypeSelector();
+    const modeLinks = [document.getElementById('tabCreate'), document.getElementById('tabSearch')];
+    modeLinks.forEach((link, index) => {
+        link?.addEventListener('click', event => {
+            if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+            event.preventDefault();
+            switchMode(index === 0 ? 'create' : 'search');
+            history.replaceState(null, '', link.href);
+        });
+    });
 
     // 2. Manejo Avanzado de Dropzone con Lista Interactiva y Borrado
     initFileManager('dropzoneSoporte', 'soporteInput', 'soporteFileList', 4, 2);
@@ -11,21 +19,27 @@ document.addEventListener('DOMContentLoaded', () => {
     // 4. Autocompletado de Correos Electrónicos
     initEmailSuggestions();
 
+    const searchForm = document.getElementById('formSearchPqr');
+    if (searchForm) {
+        const { validateSections } = initFieldValidation(searchForm);
+        searchForm.noValidate = true;
+        searchForm.addEventListener('submit', event => {
+            event.preventDefault();
+            const invalid = validateSections([searchForm]);
+            if (invalid) invalid.focus();
+            else handlePqrSearch();
+        });
+    }
+
     // 5. Validación y Feedback Visual de Envío
     const pqrForm = document.getElementById('pqrForm');
     const btnSubmit = document.getElementById('btnSubmit');
 
     if (pqrForm && btnSubmit) {
+        const updateSubmitButton = initRequestWizard(pqrForm, btnSubmit);
         pqrForm.addEventListener('submit', (e) => {
-            const checkDatos = document.getElementById('check_datos');
-            if (!checkDatos.checked) {
-                e.preventDefault();
-                alert('Debes autorizar el tratamiento de datos personales para continuar.');
-                checkDatos.focus();
-                return;
-            }
+            if (e.defaultPrevented) return;
 
-            btnSubmit.disabled = true;
             pqrForm.dataset.loadingHandled = 'true';
 
             const soporteInput = document.getElementById('soporteInput');
@@ -34,31 +48,230 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.PqrLoading.setButtonLoading(btnSubmit, hasFiles ? 'Subiendo...' : 'Enviando...');
                 window.PqrLoading.show(hasFiles ? 'Subiendo tus archivos...' : 'Enviando tu solicitud...');
             } else {
+                btnSubmit.disabled = true;
                 btnSubmit.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Procesando Solicitud...</span>';
                 btnSubmit.style.opacity = '0.85';
                 btnSubmit.style.cursor = 'wait';
             }
         });
+        window.addEventListener('pageshow', () => {
+            window.PqrLoading?.restoreButton(btnSubmit);
+            updateSubmitButton();
+        });
     }
 });
 
-/**
- * 1. Selector de Tipo de Solicitud (21st.dev Grid Selector)
- */
-function initTypeSelector() {
-    const cards = document.querySelectorAll('.type-card');
-    const hiddenInput = document.getElementById('tipoPqrInput');
+function initFieldValidation(form) {
+    const missingMessages = {
+        nombre: 'Escribe tu nombre.',
+        apellido: 'Escribe tu apellido.',
+        tipo_doc: 'Elige un tipo de documento.',
+        documento: 'Escribe tu número de documento.',
+        telefono: 'Escribe tu número de teléfono.',
+        email: 'Escribe tu correo electrónico.',
+        comentario: 'Describe tu solicitud.',
+        check_datos: 'Autoriza el tratamiento de datos para enviar tu solicitud.',
+        pqrQueryInput: 'Escribe el número de radicado.',
+        pqrVerificationInput: 'Escribe el correo o documento registrado.'
+    };
 
-    cards.forEach(card => {
-        card.addEventListener('click', () => {
-            cards.forEach(c => c.classList.remove('active'));
-            card.classList.add('active');
-            const val = card.getAttribute('data-value');
-            if (hiddenInput) {
-                hiddenInput.value = val;
-            }
+    const fields = [...form.querySelectorAll('[data-validate]')];
+    const messages = new Map();
+    const touched = new WeakSet();
+
+    function isEmail(value) {
+        const [local, domain, ...rest] = value.split('@');
+        return !rest.length && Boolean(domain) && local.length <= 64 && value.length <= 254
+            && /^[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+)*$/.test(local)
+            && /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(domain);
+    }
+
+    function getError(field, value) {
+        if (!field.willValidate) return '';
+        if (field.validity.valueMissing || (field.required && !value)) return missingMessages[field.id];
+        if (!value) return '';
+        if (field.maxLength > 0 && value.length > field.maxLength) return `Usa máximo ${field.maxLength} caracteres.`;
+
+        switch (field.dataset.validate) {
+            case 'name':
+                return /^[\p{L}\p{M}][\p{L}\p{M} .'-]{0,99}$/u.test(value) ? '' : 'Usa letras, espacios, puntos, guiones o apóstrofes.';
+            case 'document':
+                return /^[A-Za-z0-9][A-Za-z0-9 .#-]{0,99}$/.test(value) ? '' : 'Ingresa un documento que empiece con una letra o número. Puedes incluir espacios, puntos, # o guiones.';
+            case 'phone':
+                return /^[0-9 ()-]+$/.test(value) && /^\d{7,15}$/.test(value.replace(/\D/g, '')) ? '' : 'Ingresa un teléfono de 7 a 15 dígitos.';
+            case 'email':
+                return isEmail(value) && !field.validity.typeMismatch ? '' : 'Ingresa un correo válido, como nombre@correo.com.';
+            case 'reference':
+                return /^[A-Za-z0-9][A-Za-z0-9-]{7,29}$/.test(value) ? '' : 'El radicado debe tener entre 8 y 30 caracteres. Usa letras, números o guiones.';
+            case 'verification':
+                return isEmail(value) || (value.replace(/[^A-Za-z0-9]/g, '').length >= 6 && !value.includes('@')) ? '' : 'Ingresa un correo válido o un documento de al menos 6 caracteres.';
+            default:
+                return '';
+        }
+    }
+
+    function validate(field) {
+        const value = field.value.trim();
+        const error = getError(field, value);
+        const valid = field.willValidate && Boolean(value) && !error && field.type !== 'checkbox';
+        const { message, icon, text } = messages.get(field);
+        const statusText = error || (valid ? 'Formato válido.' : '');
+        if (text.textContent !== statusText) text.textContent = statusText;
+        if (error || valid) {
+            message.dataset.state = error ? 'invalid' : 'valid';
+            icon.className = `fa-regular ${error ? 'fa-circle-xmark' : 'fa-circle-check'}`;
+        } else {
+            delete message.dataset.state;
+        }
+        if (error) field.setAttribute('aria-invalid', 'true');
+        else field.removeAttribute('aria-invalid');
+        field.toggleAttribute('data-valid-field', valid);
+        return Boolean(error);
+    }
+
+    fields.forEach(field => {
+        const message = document.createElement('p');
+        const icon = document.createElement('i');
+        const text = document.createElement('span');
+        icon.setAttribute('aria-hidden', 'true');
+        message.className = 'portal-field-message';
+        message.id = `${field.id}-validation`;
+        message.setAttribute('aria-live', 'polite');
+        message.append(icon, text);
+        const description = field.getAttribute('aria-describedby');
+        field.setAttribute('aria-describedby', description ? `${description} ${message.id}` : message.id);
+        field.closest('.form-group, .legal-checkbox-wrapper').append(message);
+        messages.set(field, { message, icon, text });
+
+        field.addEventListener('blur', () => {
+            touched.add(field);
+            validate(field);
+        });
+        field.addEventListener('input', () => {
+            if (touched.has(field)) validate(field);
+        });
+        field.addEventListener('change', () => {
+            touched.add(field);
+            validate(field);
         });
     });
+
+    function validateSections(sections) {
+        let firstInvalid;
+        for (const field of fields) {
+            if (!sections.some(section => section.contains(field))) continue;
+            touched.add(field);
+            if (validate(field) && !firstInvalid) firstInvalid = field;
+        }
+        return firstInvalid;
+    }
+
+    return {
+        validateSections,
+        allFieldsAreValid: () => fields.every(field => !getError(field, field.value.trim()))
+    };
+}
+
+function initRequestWizard(form, submitButton) {
+    const stepper = form.querySelector('.portal-stepper');
+    const steps = [...form.querySelectorAll('.portal-form-section')];
+    const stepButtons = [...stepper.querySelectorAll('button')];
+    const backButton = form.querySelector('.portal-back');
+    const nextButton = form.querySelector('.portal-next');
+    const review = form.querySelector('.portal-review');
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const { validateSections, allFieldsAreValid } = initFieldValidation(form);
+    let current = 0;
+
+    function canSubmit() {
+        return form.elements.check_datos.checked
+            && Boolean(form.querySelector('[name="tipo_pqr"]:checked'))
+            && allFieldsAreValid();
+    }
+
+    function updateSubmitButton() {
+        if (submitButton.dataset.pqrLoading === 'true') return;
+        submitButton.disabled = !canSubmit();
+    }
+
+    function showStep(target, moveFocus = true) {
+        const direction = target > current ? 1 : -1;
+        const last = target === steps.length - 1;
+        current = target;
+
+        steps.forEach((step, index) => { step.hidden = index !== current; });
+        stepButtons.forEach((button, index) => {
+            if (index === current) button.setAttribute('aria-current', 'step');
+            else button.removeAttribute('aria-current');
+            button.classList.toggle('is-complete', index < current);
+        });
+        backButton.hidden = current === 0;
+        nextButton.hidden = last;
+        submitButton.hidden = !last;
+        updateSubmitButton();
+
+        if (last) {
+            const type = form.querySelector('[name="tipo_pqr"]:checked');
+            review.querySelector('#reviewRequestType').textContent = type?.labels[0]?.textContent.trim() ?? '';
+            review.querySelector('#reviewEmail').textContent = form.elements.email.value;
+        }
+
+        if (!moveFocus) return;
+        form.scrollIntoView({ block: 'start' });
+        const step = steps[current];
+        step.querySelector('h2').focus({ preventScroll: true });
+        if (!reducedMotion.matches) {
+            step.animate([{ opacity: 0, transform: `translateX(${direction * 8}px)` }, { opacity: 1, transform: 'none' }], {
+                duration: 170,
+                easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+            });
+        }
+    }
+
+    function requestStep(target) {
+        if (target <= current) {
+            if (target !== current) showStep(target);
+            return;
+        }
+
+        const invalid = validateSections(steps.slice(0, target));
+        if (invalid) {
+            const invalidStep = steps.indexOf(invalid.closest('.portal-form-section'));
+            if (invalidStep !== current) showStep(invalidStep);
+            invalid.focus();
+            return;
+        }
+        showStep(target);
+    }
+
+    stepper.hidden = false;
+    review.hidden = false;
+    form.noValidate = true;
+    form.dataset.wizard = 'true';
+    showStep(0, false);
+
+    stepButtons.forEach((button, index) => button.addEventListener('click', () => requestStep(index)));
+    backButton.addEventListener('click', () => showStep(current - 1));
+    form.addEventListener('input', updateSubmitButton);
+    form.addEventListener('change', updateSubmitButton);
+    form.addEventListener('submit', event => {
+        if (current < steps.length - 1) {
+            event.preventDefault();
+            requestStep(current + 1);
+            return;
+        }
+
+        if (canSubmit()) return;
+
+        event.preventDefault();
+        updateSubmitButton();
+        const invalid = validateSections(steps) || form.querySelector('[name="tipo_pqr"]');
+        const invalidStep = steps.indexOf(invalid.closest('.portal-form-section'));
+        if (invalidStep >= 0 && invalidStep !== current) showStep(invalidStep);
+        invalid.focus();
+    });
+
+    return updateSubmitButton;
 }
 
 /**
@@ -68,10 +281,28 @@ function initFileManager(containerId, inputId, listId, maxFiles = 4, maxMbPerFil
     const container = document.getElementById(containerId);
     const input = document.getElementById(inputId);
     const list = document.getElementById(listId);
+    const status = document.getElementById('attachmentStatus');
+    const uploadCard = document.getElementById('attachmentCard');
+    const closeButton = document.getElementById('attachmentClose');
+    const reopenButton = document.getElementById('attachmentReopen');
 
-    if (!container || !input || !list) return;
+    if (!container || !input || !list || !status || !uploadCard || !closeButton || !reopenButton) return;
 
     let currentFiles = [];
+
+    closeButton.hidden = false;
+    closeButton.addEventListener('click', () => {
+        uploadCard.hidden = true;
+        const count = currentFiles.length;
+        reopenButton.textContent = count ? `Ver archivos adjuntos (${count})` : 'Agregar archivos';
+        reopenButton.hidden = false;
+        reopenButton.focus();
+    });
+    reopenButton.addEventListener('click', () => {
+        uploadCard.hidden = false;
+        reopenButton.hidden = true;
+        input.focus();
+    });
 
     container.addEventListener('dragover', (e) => {
         e.preventDefault();
@@ -99,21 +330,22 @@ function initFileManager(containerId, inputId, listId, maxFiles = 4, maxMbPerFil
     function addFiles(newFiles) {
         const allowedExtensions = ['jpg', 'jpeg', 'png', 'pdf'];
         const maxSizeBytes = maxMbPerFile * 1024 * 1024;
+        const errors = new Set();
 
         newFiles.forEach(file => {
             if (currentFiles.length >= maxFiles) {
-                alert(`Solo puedes adjuntar hasta un máximo de ${maxFiles} archivos.`);
+                errors.add(`Puedes adjuntar hasta ${maxFiles} archivos.`);
                 return;
             }
 
             const ext = file.name.split('.').pop().toLowerCase();
             if (!allowedExtensions.includes(ext)) {
-                alert(`El archivo "${file.name}" no tiene un formato válido (JPG, PNG, PDF).`);
+                errors.add(`«${file.name}» debe ser JPG, PNG o PDF.`);
                 return;
             }
 
             if (file.size > maxSizeBytes) {
-                alert(`El archivo "${file.name}" supera el tamaño máximo permitido de ${maxMbPerFile}MB.`);
+                errors.add(`«${file.name}» supera el límite de ${maxMbPerFile} MB.`);
                 return;
             }
 
@@ -126,12 +358,23 @@ function initFileManager(containerId, inputId, listId, maxFiles = 4, maxMbPerFil
 
         syncInputFiles();
         renderFileList();
+        updateStatus([...errors].join(' '));
     }
 
     function removeFile(index) {
         currentFiles.splice(index, 1);
         syncInputFiles();
         renderFileList();
+        updateStatus();
+        const removeButtons = list.querySelectorAll('.pqr-upload-remove');
+        (removeButtons[Math.min(index, removeButtons.length - 1)] || input).focus();
+    }
+
+    function updateStatus(error = '') {
+        status.toggleAttribute('data-error', Boolean(error));
+        const count = currentFiles.length;
+        const countText = count === 1 ? '1 archivo adjunto.' : `${count} archivos adjuntos.`;
+        status.textContent = error ? `${error} ${countText}` : countText;
     }
 
     function syncInputFiles() {
@@ -144,29 +387,28 @@ function initFileManager(containerId, inputId, listId, maxFiles = 4, maxMbPerFil
         list.innerHTML = '';
         currentFiles.forEach((file, index) => {
             const ext = file.name.split('.').pop().toLowerCase();
-            const sizeMb = (file.size / 1024 / 1024).toFixed(2);
-            let iconClass = 'fa-file-lines';
-            if (['jpg', 'jpeg', 'png'].includes(ext)) iconClass = 'fa-file-image';
-            if (ext === 'pdf') iconClass = 'fa-file-pdf';
+            const format = ext === 'jpeg' ? 'JPG' : ext.toUpperCase();
+            const size = file.size >= 1024 * 1024
+                ? `${(file.size / 1024 / 1024).toFixed(2)} MB`
+                : file.size >= 1024 ? `${Math.round(file.size / 1024)} KB` : `${file.size} B`;
 
-            const card = document.createElement('div');
-            card.className = 'file-item-card';
+            const card = document.createElement('li');
+            card.className = 'pqr-upload-file';
             card.innerHTML = `
-                <div class="file-item-left">
-                    <div class="file-item-icon">
-                        <i class="fa-solid ${iconClass}"></i>
-                    </div>
-                    <div>
-                        <div class="file-item-name">${escapeHtml(file.name)}</div>
-                        <div class="file-item-size">${sizeMb} MB</div>
-                    </div>
+                <span class="pqr-upload-format" aria-hidden="true">${format}</span>
+                <div class="pqr-upload-file-details">
+                    <strong>${escapeHtml(file.name)}</strong>
+                    <span>${size} <span aria-hidden="true">·</span> <span class="pqr-upload-ready">Listo para enviar</span></span>
                 </div>
-                <button type="button" class="file-item-remove" title="Eliminar archivo">
-                    <i class="fa-solid fa-trash-can"></i>
+                <i class="fa-regular fa-circle-check pqr-upload-ready" aria-hidden="true"></i>
+                <button type="button" class="pqr-upload-icon-button pqr-upload-remove" title="Eliminar archivo">
+                    <i class="fa-regular fa-trash-can" aria-hidden="true"></i>
                 </button>
             `;
 
-            card.querySelector('.file-item-remove').addEventListener('click', () => {
+            const removeButton = card.querySelector('.pqr-upload-remove');
+            removeButton.setAttribute('aria-label', `Eliminar ${file.name}`);
+            removeButton.addEventListener('click', () => {
                 removeFile(index);
             });
 
@@ -226,7 +468,7 @@ function initColombiaData() {
 
     if (!depSelect || !citySelect) return;
 
-    depSelect.innerHTML = '<option value="" disabled selected>Selecciona un departamento</option>';
+    depSelect.innerHTML = '<option value="" disabled selected>Elige un departamento</option>';
     Object.keys(colombiaData).sort().forEach(dep => {
         const option = document.createElement('option');
         option.value = dep;
@@ -247,6 +489,7 @@ function initColombiaData() {
         });
 
         citySelect.disabled = false;
+        citySelect.dispatchEvent(new Event('change'));
     });
 }
 
@@ -293,9 +536,11 @@ function initEmailSuggestions() {
             const div = document.createElement('div');
             div.className = 'suggestion-item';
             div.innerHTML = `${escapeText(userPart)}<span>@${escapeText(domain)}</span>`;
+            div.addEventListener('mousedown', event => event.preventDefault());
             div.onclick = () => {
                 emailInput.value = `${userPart}@${domain}`;
                 suggestionsContainer.style.display = 'none';
+                emailInput.dispatchEvent(new Event('change'));
                 emailInput.focus();
             };
             suggestionsContainer.appendChild(div);
@@ -327,32 +572,18 @@ function switchMode(mode) {
 
     if (!tabCreate || !tabSearch || !viewCreate || !viewSearch) return;
 
-    if (mode === 'create') {
-        tabCreate.classList.add('active');
-        tabCreate.querySelector('.mode-indicator').innerHTML = '<i class="fa-solid fa-circle-dot"></i>';
-        tabSearch.classList.remove('active');
-        tabSearch.querySelector('.mode-indicator').innerHTML = '<i class="fa-regular fa-circle"></i>';
-        viewCreate.style.display = 'block';
-        viewSearch.style.display = 'none';
-    } else {
-        tabSearch.classList.add('active');
-        tabSearch.querySelector('.mode-indicator').innerHTML = '<i class="fa-solid fa-circle-dot"></i>';
-        tabCreate.classList.remove('active');
-        tabCreate.querySelector('.mode-indicator').innerHTML = '<i class="fa-regular fa-circle"></i>';
-        viewCreate.style.display = 'none';
-        viewSearch.style.display = 'block';
-        
-        // Auto-focus input
-        const input = document.getElementById('pqrQueryInput');
-        if (input) input.focus();
-    }
+    const showSearch = mode === 'search';
+    viewCreate.hidden = showSearch;
+    viewSearch.hidden = !showSearch;
+    (showSearch ? tabCreate : tabSearch).removeAttribute('aria-current');
+    (showSearch ? tabSearch : tabCreate).setAttribute('aria-current', 'page');
+    (showSearch ? viewSearch : viewCreate).querySelector('h1')?.focus({ preventScroll: true });
 }
 
 /**
  * 6. Consulta de Estado de PQR por Radicado o Cédula (AJAX)
  */
-async function handlePqrSearch(event) {
-    event.preventDefault();
+async function handlePqrSearch() {
     const input = document.getElementById('pqrQueryInput');
     const verificationInput = document.getElementById('pqrVerificationInput');
     const radicado = input.value.trim();
@@ -534,29 +765,25 @@ function renderPqrSearchResults(tickets, container) {
             <!-- 3. Respuesta Oficial (Destacada) -->
             ${repliesHtml}
 
-            <!-- 4. Datos del Requerimiento Original (Desplegable Discreto) -->
-            <details class="initial-details-accordion">
-                <summary class="initial-details-summary">
-                    <span><i class="fa-solid fa-file-lines" style="color: #94a3b8; margin-right: 6px;"></i> Ver datos del requerimiento original y radicación</span>
-                    <i class="fa-solid fa-chevron-down" style="font-size: 0.75rem;"></i>
-                </summary>
-                <div class="initial-details-content">
-                    <div class="initial-meta-row">
+            <div class="bouncy-accordion pqr-original-details">
+                <details>
+                    <summary>
+                        <i class="fa-regular fa-file-lines bouncy-accordion-icon" aria-hidden="true"></i>
+                        <span>Datos de la solicitud original</span>
+                        <i class="fa-solid fa-chevron-down bouncy-accordion-chevron" aria-hidden="true"></i>
+                    </summary>
+                    <div class="bouncy-accordion-content">
+                        <dl class="pqr-original-meta">
+                            <div><dt>Titular</dt><dd>${escapeHtml(ticket.client_name)}</dd></div>
+                            <div><dt>Ciudad</dt><dd>${escapeHtml(ticket.ciudad)}</dd></div>
+                        </dl>
                         <div>
-                            <span style="font-size: 0.72rem; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Titular:</span>
-                            <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(ticket.client_name)}</div>
-                        </div>
-                        <div>
-                            <span style="font-size: 0.72rem; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Ciudad:</span>
-                            <div style="font-weight: 700; color: var(--text-dark);">${escapeHtml(ticket.ciudad)}</div>
+                            <strong>Detalle reportado</strong>
+                            <p class="pqr-original-description">${escapeHtml(ticket.description || ticket.subject)}</p>
                         </div>
                     </div>
-                    <div>
-                        <span style="font-size: 0.72rem; font-weight: 700; color: #94a3b8; text-transform: uppercase;">Detalle Reportado:</span>
-                        <div style="margin-top: 3px; color: var(--text-secondary); line-height: 1.5;">${escapeHtml(ticket.description || ticket.subject)}</div>
-                    </div>
-                </div>
-            </details>
+                </details>
+            </div>
         `;
 
         container.appendChild(card);
