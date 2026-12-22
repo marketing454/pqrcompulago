@@ -61,6 +61,25 @@ class Mailer {
             "Restablece tu contraseña con este enlace de un solo uso, válido por 30 minutos:\n$url\n\nSi no lo solicitaste, puedes ignorar este mensaje.");
     }
 
+    public static function notifyNewTicket(int $ticket_id, string $radicado, string $type): void {
+        $recipients = ResendMail::pqrRecipients();
+        if ($recipients['to'] === '') {
+            return;
+        }
+
+        $ticket_url = SITE_URL . '/admin/view_ticket.php?id=' . $ticket_id;
+        $reference = htmlspecialchars($radicado, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $category = htmlspecialchars($type, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $link = htmlspecialchars($ticket_url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $html = "<p>Se registró una nueva solicitud en Compulago PQR.</p><p>Radicado: <strong>$reference</strong><br>Tipo: $category</p>"
+            . "<p><a href=\"$link\">Abrir la solicitud en el panel</a></p>";
+        $text = "Se registró una nueva solicitud en Compulago PQR.\nRadicado: $radicado\nTipo: $type\n\nAbrir en el panel: $ticket_url";
+
+        if (!self::send($recipients['to'], "Nueva solicitud PQR: $radicado", $html, $text, $recipients['cc'])) {
+            error_log('Internal ticket email submission was not accepted for ' . $radicado);
+        }
+    }
+
     private static function getTemplate($title, $content, $radicado) {
         return "
         <!DOCTYPE html>
@@ -112,8 +131,9 @@ class Mailer {
         return ResendMail::settings() !== null || self::smtpConfigured();
     }
 
-    private static function send($to, $subject, $message, ?string $plain_text = null) {
-        if (preg_match('/[\r\n]/', $to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
+    private static function send($to, $subject, $message, ?string $plain_text = null, string $cc = '') {
+        if (preg_match('/[\r\n]/', $to . $cc) || !filter_var($to, FILTER_VALIDATE_EMAIL)
+            || ($cc !== '' && !filter_var($cc, FILTER_VALIDATE_EMAIL))) {
             error_log('Rejected invalid email recipient.');
             return false;
         }
@@ -122,7 +142,7 @@ class Mailer {
             $plain_text ??= html_entity_decode(strip_tags($message), ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $resend = ResendMail::settings();
             if ($resend !== null) {
-                ResendMail::send($resend, $to, $subject, $message, $plain_text);
+                ResendMail::send($resend, $to, $subject, $message, $plain_text, $cc);
                 return true;
             }
             if (!self::smtpConfigured()) {
@@ -144,6 +164,9 @@ class Mailer {
             $mailer->CharSet = 'UTF-8';
             $mailer->setFrom(MAIL_FROM_EMAIL, MAIL_FROM_NAME);
             $mailer->addAddress($to);
+            if ($cc !== '') {
+                $mailer->addCC($cc);
+            }
 
             if (filter_var(MAIL_REPLY_TO, FILTER_VALIDATE_EMAIL)) {
                 $mailer->addReplyTo(MAIL_REPLY_TO);

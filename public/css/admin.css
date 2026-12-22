@@ -59,17 +59,8 @@
 }
 .sidebar-header { padding: 1.15rem 0.95rem; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
 .menu-item, .menu-item-left { display: flex; align-items: center; gap: 0.6rem; }
-.sidebar-logo {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-    text-decoration: none;
-    line-height: 1.25;
-}
-.sidebar-logo-plate { display: block; padding: 0.38rem 0.55rem; border-radius: var(--radius-sm); background: #fff; }
-.sidebar-logo img { display: block; width: 7.75rem; height: auto; }
-.sidebar-logo small { color: var(--sidebar-muted); font-size: 0.74rem; }
+.sidebar-logo { display: block; }
+.sidebar-logo img { display: block; width: 10rem; height: auto; filter: brightness(0) invert(1); }
 .admin-nav-panel { min-height: 0; display: flex; flex: 1; flex-direction: column; }
 .sidebar-menu { padding: 0 0.7rem; flex: 1; overflow-y: auto; }
 .menu-category-label { margin: 1.05rem 0.55rem 0.3rem; color: var(--sidebar-muted); font-size: 0.72rem; font-weight: 700; }
@@ -508,8 +499,10 @@ tbody tr:hover, tbody tr:focus-within { background: var(--quiet-bg); }
 .resend-card .resend-back { justify-self: start; margin: 0; }
 .resend-feedback { margin-block-end: 1rem; overflow-wrap: anywhere; }
 .resend-card button:disabled { opacity: 0.6; cursor: not-allowed; }
+.resend-routing { grid-column: 1 / -1; scroll-margin-block-start: 1rem; }
+.resend-recipient-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; }
 @media (max-width: 760px) {
-    .resend-grid { grid-template-columns: minmax(0, 1fr); }
+    .resend-grid, .resend-recipient-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .bar-list { display: grid; gap: 0.7rem; list-style: none; }
 .bar-item { display: grid; grid-template-columns: minmax(5rem, 0.85fr) minmax(4rem, 1fr) 3ch; align-items: center; gap: 0.6rem; }

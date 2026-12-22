@@ -243,6 +243,12 @@ if (!$mail_sent) {
 }
 
 try {
+    Mailer::notifyNewTicket($ticket_id, $radicado, $tipo_pqr);
+} catch (Throwable $e) {
+    error_log('Internal ticket email failed for ' . $radicado . ': ' . get_class($e));
+}
+
+try {
     require_once __DIR__ . '/includes/WhatsAppService.php';
     WhatsAppService::sendTicketConfirmation($full_phone, $full_name, $radicado);
 } catch (Throwable $e) {

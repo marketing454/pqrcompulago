@@ -55,6 +55,7 @@ include 'layouts/sidebar.php';
                         <span class="status-badge <?= $mail_ready ? 'bg-resolved' : 'bg-danger' ?>"><?= $mail_status ?></span>
                         <?php if (($_SESSION['admin_role'] ?? '') === 'superadmin'): ?>
                             <a href="resend_settings.php" class="btn btn-outline">Configurar Resend <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                            <a href="resend_settings.php#pqr-email-notifications" class="btn btn-outline">Destinatarios de nuevas PQR</a>
                         <?php endif; ?>
                     </dd>
                 </div>

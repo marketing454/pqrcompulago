@@ -33,10 +33,7 @@ $settings_active = in_array($active_page, ['settings.php', 'resend_settings.php'
 <aside class="sidebar">
     <div class="sidebar-header">
         <a class="sidebar-logo" href="<?= admin_home() ?>">
-            <span class="sidebar-logo-plate">
-                <img src="../public/images/compulago-logo.svg" width="589" height="127" alt="Compulago">
-            </span>
-            <small>Gestión de PQR</small>
+            <img src="../public/images/compulago-logo.svg" width="589" height="127" alt="Compulago">
         </a>
         <button type="button" class="admin-menu-toggle btn btn-outline" aria-expanded="true" aria-controls="admin-nav-panel" hidden>
             <i class="fa-solid fa-bars" aria-hidden="true"></i> Menú

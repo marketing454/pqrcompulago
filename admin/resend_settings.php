@@ -20,6 +20,12 @@ $fields = [
     'from_name' => $settings['from_name'] ?? MAIL_FROM_NAME,
     'reply_to' => $settings['reply_to'] ?? MAIL_REPLY_TO,
 ];
+$recipients = ['to' => '', 'cc' => ''];
+try {
+    $recipients = ResendMail::pqrRecipients();
+} catch (Throwable $exception) {
+    $feedback = ['error', 'No se pudieron leer los destinatarios de PQR.'];
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
@@ -28,7 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     try {
-        switch ($_POST['action'] ?? '') {
+        $action = $_POST['action'] ?? '';
+        switch ($action) {
             case 'save':
                 foreach ($fields as $field => $value) {
                     $fields[$field] = is_string($_POST[$field] ?? null) ? trim($_POST[$field]) : '';
@@ -55,6 +62,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = ResendMail::send($settings, 'delivered@resend.dev', 'Prueba de Compulago PQR',
                     '<p>Prueba de configuración de Compulago PQR.</p>', 'Prueba de configuración de Compulago PQR.');
                 $_SESSION['resend_feedback'] = ['success', 'Resend aceptó la prueba. ID del correo: ' . $id];
+                break;
+            case 'save_pqr_recipients':
+                foreach (['to', 'cc'] as $field) {
+                    $recipients[$field] = is_string($_POST[$field] ?? null) ? trim($_POST[$field]) : '';
+                }
+                ResendMail::savePqrRecipients($recipients['to'], $recipients['cc']);
+                $_SESSION['resend_feedback'] = ['success', $recipients['to'] === ''
+                    ? 'Avisos internos de PQR desactivados.'
+                    : 'Destinatarios de nuevas PQR guardados.'];
                 break;
             default:
                 http_response_code(400);
@@ -131,6 +147,32 @@ include 'layouts/sidebar.php';
                 </button>
             </form>
             <a class="resend-back" href="https://resend.com/docs/dashboard/domains/introduction" target="_blank" rel="noopener noreferrer">Verificar un dominio <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+        </section>
+        <section class="card resend-card resend-routing" id="pqr-email-notifications" aria-labelledby="pqr-routing-title">
+            <header class="resend-card-heading">
+                <i class="fa-solid fa-inbox" aria-hidden="true"></i>
+                <div>
+                    <h2 class="card-header-title" id="pqr-routing-title">Destinatarios de nuevas PQR</h2>
+                    <p class="module-note">Cada nueva solicitud genera un aviso interno con un enlace a su ficha.</p>
+                </div>
+            </header>
+            <form method="post" class="resend-form">
+                <?= csrf_input() ?>
+                <div class="resend-recipient-fields">
+                    <div class="resend-field">
+                        <label for="pqr-recipient-to">Correo principal</label>
+                        <input type="email" id="pqr-recipient-to" name="to" class="form-control" maxlength="254"
+                               value="<?= $escape($recipients['to']) ?>" aria-describedby="pqr-recipient-help">
+                    </div>
+                    <div class="resend-field">
+                        <label for="pqr-recipient-cc">Correo en copia <span>(opcional)</span></label>
+                        <input type="email" id="pqr-recipient-cc" name="cc" class="form-control" maxlength="254"
+                               value="<?= $escape($recipients['cc']) ?>">
+                    </div>
+                </div>
+                <p class="module-note" id="pqr-recipient-help">Deja ambos campos vacíos para desactivar el aviso interno.</p>
+                <button type="submit" class="btn btn-primary" name="action" value="save_pqr_recipients">Guardar destinatarios</button>
+            </form>
         </section>
     </div>
 <?php include 'layouts/footer.php'; ?>
