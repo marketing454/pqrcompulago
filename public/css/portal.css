@@ -13,7 +13,7 @@
     background: var(--portal-frame);
 }
 
-.portal-header-inner, .portal-shell, .portal-footer {
+.portal-header-inner, .portal-form-panel, #viewSearch, .portal-footer {
     width: min(calc(100% - 64px), 1140px);
     margin-inline: auto;
 }
@@ -71,24 +71,42 @@
     color: var(--text-primary);
 }
 
-.portal-intro {
-    padding-block: 32px 28px;
+.portal-contact-banner {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.85rem;
+    min-height: clamp(15rem, 24vw, 25rem);
+    padding: clamp(2.5rem, 5vw, 4.5rem) 1rem;
+    margin-block-end: clamp(1.5rem, 3vw, 3rem);
+    background: linear-gradient(105deg, rgb(7 40 29 / 79%), rgb(16 54 17 / 44%)),
+        #123e2c url('../images/contact-banner.png') center / cover no-repeat;
+    color: #fff;
+    text-align: center;
 }
 
-.portal-intro h1, .pqr-portal .search-hero-header h1 {
+.pqr-portal .search-hero-header h1 {
     font-size: clamp(1.5rem, 3vw, 2rem);
     line-height: 1.16;
     letter-spacing: -0.04em;
     font-weight: 800;
 }
 
-.portal-intro h1 { font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -0.055em; }
+.portal-contact-banner h1 {
+    color: inherit;
+    font-size: clamp(2rem, 4vw, 3.65rem);
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    text-transform: uppercase;
+}
 
-.portal-intro p {
-    margin-top: 10px;
+.portal-contact-banner p {
     max-width: 57ch;
-    color: var(--text-secondary);
-    font-size: 0.9375rem;
+    color: inherit;
+    font-size: clamp(0.95rem, 1.35vw, 1.15rem);
+    font-weight: 650;
+    line-height: 1.55;
 }
 
 .portal-form-panel {
@@ -591,17 +609,17 @@
 }
 
 @media (max-width: 840px) {
-    .portal-header-inner, .portal-shell, .portal-footer { width: min(calc(100% - 40px), 700px); }
+    .portal-header-inner, .portal-form-panel, #viewSearch, .portal-footer { width: min(calc(100% - 40px), 700px); }
 }
 
 @media (max-width: 560px) {
-    .portal-header-inner, .portal-shell, .portal-footer { width: calc(100% - 32px); }
+    .portal-header-inner, .portal-form-panel, #viewSearch, .portal-footer { width: calc(100% - 32px); }
     .portal-header-inner { min-height: 64px; flex-wrap: wrap; gap: 2px 12px; padding-block: 7px; }
     .portal-brand span { display: none; }
     .portal-brand img { width: 124px; height: 44px; }
     .portal-nav { gap: 12px; }
     .portal-nav a { font-size: 0.8125rem; }
-    .portal-intro { padding-block: 18px 20px; }
+    .portal-contact-banner { background-position: center, 38% center; }
     .portal-form-panel { --section-padding: 16px; }
     .portal-form-section { padding: 21px 16px; }
     .portal-form-panel .form-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }

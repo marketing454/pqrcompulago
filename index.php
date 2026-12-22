@@ -1,7 +1,7 @@
 <?php
 require_once 'includes/bootstrap.php';
 $show_search = ($_GET['modo'] ?? '') === 'consultar';
-$search_reference = $show_search ? ($_GET['radicado'] ?? '') : '';
+$search_reference = $show_search && is_string($_GET['radicado'] ?? null) ? $_GET['radicado'] : '';
 if (!is_string($search_reference) || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9-]{7,29}\z/', $search_reference)) {
     $search_reference = '';
 }
@@ -50,9 +50,9 @@ $request_types = [
 
     <main class="portal-shell">
         <div id="viewCreate"<?= $show_search ? ' hidden' : '' ?>>
-            <div class="portal-intro">
-                <h1 tabindex="-1">Radica tu solicitud</h1>
-                <p>Cuéntanos qué necesitas. Puedes presentar una petición, consulta, queja, reclamo o solicitud de garantía.</p>
+            <div class="portal-contact-banner">
+                <h1 tabindex="-1">Contáctanos</h1>
+                <p>Queremos escucharte. Si necesitas reportar una novedad, presentar una inquietud o recibir apoyo de nuestro equipo, puedes comunicarte con nuestra línea de atención o registrar tu caso en el formulario disponible.</p>
             </div>
             <div class="portal-form-panel">
                 <form id="pqrForm" action="process_pqr.php" method="POST" enctype="multipart/form-data">

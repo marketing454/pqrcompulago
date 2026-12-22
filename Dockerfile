@@ -22,7 +22,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && chown -R www-data:www-data /var/lib/pqr
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/production.ini
-COPY . /var/www/html/
+COPY .htaccess consultar_pqr_ajax.php gracias.php health.php index.php process_pqr.php /var/www/html/
+COPY admin/ /var/www/html/admin/
+COPY docker/ /var/www/html/docker/
+COPY includes/ /var/www/html/includes/
+COPY public/ /var/www/html/public/
 COPY --from=dependencies /app/vendor /var/www/html/vendor
 
 RUN chown -R root:root /var/www/html \
