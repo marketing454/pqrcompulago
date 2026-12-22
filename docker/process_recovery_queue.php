@@ -30,6 +30,7 @@ function take_recovery_requests(PDO $pdo): array
 
 $find_account = $pdo->prepare('SELECT id, email, password FROM users_admin WHERE email = ? AND deleted_at IS NULL');
 $discard_link = $pdo->prepare("DELETE FROM admin_account_links WHERE token_hash = ? AND purpose = 'reset'");
+$run_once = in_array('--once', $argv, true);
 for ($iteration = 0; ; $iteration++) {
     try {
         if ($iteration % 60 === 0) {
@@ -53,6 +54,9 @@ for ($iteration = 0; ; $iteration++) {
     } catch (Throwable $exception) {
         error_log('Admin recovery delivery unavailable: ' . get_class($exception));
         exit(1);
+    }
+    if ($run_once) {
+        break;
     }
     sleep(5);
 }

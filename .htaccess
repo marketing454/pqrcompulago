@@ -15,4 +15,4 @@ Options -Indexes
 </FilesMatch>
 
 RewriteEngine On
-RewriteRule ^(?:docker|includes|vendor|storage)(?:/|$) - [F,L,NC]
+RewriteRule ^(?:docker|includes|vendor|storage|public/uploads)(?:/|$) - [F,L,NC]

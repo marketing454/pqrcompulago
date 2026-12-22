@@ -3,12 +3,18 @@
 function config_env(string $name, ?string $default = null): ?string
 {
     $value = getenv($name);
-
-    if ($value === false || $value === '') {
-        return $default;
+    if ($value !== false && $value !== '') {
+        return $value;
     }
 
-    return $value;
+    static $accountConfig;
+    if ($accountConfig === null) {
+        $configFile = dirname(__DIR__, 2) . '/pqr-config.php';
+        $accountConfig = is_file($configFile) ? require $configFile : [];
+    }
+
+    $value = $accountConfig[$name] ?? null;
+    return is_string($value) && $value !== '' ? $value : $default;
 }
 
 define('APP_ENV', strtolower(config_env('APP_ENV', 'development')));

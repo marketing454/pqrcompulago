@@ -1,0 +1,55 @@
+name: Verificar y desplegar PQR en cPanel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validar PHP, JavaScript y dependencias
+        run: |
+          set -euo pipefail
+          git ls-files -z -- '*.php' | xargs -0 -n 1 php -l
+          git ls-files -z -- '*.js' | xargs -0 -n 1 node --check
+          composer validate --no-check-publish
+          composer audit --locked --no-dev --no-plugins --no-scripts
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.PQR_AUTODEPLOY == 'true')
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: production
+    concurrency:
+      group: pqr-cpanel-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Preparar los archivos de la aplicación
+        run: |
+          set -euo pipefail
+          composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader --no-plugins --no-scripts
+          mkdir -p "$RUNNER_TEMP/pqr-release"
+          cp -a .htaccess consultar_pqr_ajax.php gracias.php health.php index.php process_pqr.php \
+            admin docker includes public vendor "$RUNNER_TEMP/pqr-release/"
+          printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/pqr-release/includes/deploy-revision"
+      - name: Publicar y verificar el portal por HTTPS
+        env:
+          CPANEL_HOST: ${{ vars.CPANEL_HOST }}
+          CPANEL_PORT: ${{ vars.CPANEL_PORT }}
+          CPANEL_USER: ${{ vars.CPANEL_USER }}
+          CPANEL_DOCUMENT_ROOT: ${{ vars.CPANEL_DOCUMENT_ROOT }}
+          PQR_SITE_URL: ${{ vars.PQR_SITE_URL }}
+          CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          CPANEL_KNOWN_HOSTS: ${{ secrets.CPANEL_KNOWN_HOSTS }}
+        run: bash deploy/cpanel/publish.sh "$RUNNER_TEMP/pqr-release"
