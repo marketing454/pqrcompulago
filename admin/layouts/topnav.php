@@ -1,32 +1,41 @@
-<header class="top-nav">
-    <div class="top-nav-left">
-        <div class="top-title">
-            <?php echo htmlspecialchars($page_title ?? 'Panel Administrativo'); ?>
+<?php
+$admin_name = $_SESSION['admin_name'] ?? 'Agente';
+?>
+<header class="top-nav" id="admin-content">
+    <h1 class="top-title">
+        <?php if (isset($topnav_heading)): ?><i class="fa-regular fa-folder-open" aria-hidden="true"></i><?php endif; ?>
+        <?= htmlspecialchars($topnav_heading ?? $page_title ?? 'Panel administrativo', ENT_QUOTES, 'UTF-8') ?>
+    </h1>
+    <?php if (!empty($dashboard_toolbar)): ?>
+        <div class="dashboard-top-actions">
+            <?php if ($can_read_tickets): ?>
+                <form class="dashboard-search" method="get" action="tickets.php" data-admin-get role="search">
+                    <button type="submit" aria-label="Buscar solicitudes"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+                    <input type="search" name="search" aria-label="Buscar PQR, cliente o documento" placeholder="Buscar PQR, cliente o documento" required>
+                </form>
+                <?php include __DIR__ . '/dashboard_notifications.php'; ?>
+            <?php endif; ?>
         </div>
-    </div>
-    
-    <div class="top-nav-right">
-        <div class="system-pill">
-            <span class="presence-dot"></span>
-            <span>Sistema Operativo</span>
-        </div>
-
+        <details class="dashboard-profile">
+            <summary class="user-chip" aria-label="Cuenta de <?= htmlspecialchars($admin_name, ENT_QUOTES, 'UTF-8') ?>">
+    <?php else: ?>
         <div class="user-chip">
-            <div class="avatar-circle" style="width: 26px; height: 26px; font-size: 0.75rem;">
-                <?php echo htmlspecialchars(strtoupper(substr($_SESSION['admin_name'] ?? 'A', 0, 1)), ENT_QUOTES, 'UTF-8'); ?>
+    <?php endif; ?>
+        <span class="avatar-circle" aria-hidden="true"><?= htmlspecialchars(mb_strtoupper(mb_substr($admin_name, 0, 1)), ENT_QUOTES, 'UTF-8') ?></span>
+        <span class="user-chip-copy">
+            <strong><?= htmlspecialchars($admin_name, ENT_QUOTES, 'UTF-8') ?></strong>
+            <small><?= htmlspecialchars($_SESSION['admin_role_name'] ?? 'Usuario', ENT_QUOTES, 'UTF-8') ?></small>
+        </span>
+    <?php if (!empty($dashboard_toolbar)): ?>
+                <i class="fa-solid fa-chevron-down dashboard-profile-chevron" aria-hidden="true"></i>
+            </summary>
+            <div class="dashboard-dropdown">
+                <a href="settings.php">Mi cuenta</a>
+                <form method="post" action="logout.php"><?= csrf_input() ?><button type="submit">Cerrar sesión</button></form>
             </div>
-            <span><?php echo htmlspecialchars($_SESSION['admin_name'] ?? 'Agente'); ?></span>
-            <span style="font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; background: #f1f5f9; padding: 2px 7px; border-radius: 4px; border: 1px solid #e2e8f0;">
-                <?php
-                $role_names = [
-                    'agent' => 'Agente de Soporte',
-                    'admin' => 'Administrador',
-                    'superadmin' => 'Super Administrador'
-                ];
-                echo htmlspecialchars($role_names[$_SESSION['admin_role'] ?? ''] ?? 'Administrador');
-                ?>
-            </span>
+        </details>
+    <?php else: ?>
         </div>
-    </div>
+    <?php endif; ?>
 </header>
 <div class="content-body">

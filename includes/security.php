@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/admin_roles.php';
+
 function send_security_headers(bool $no_store = false): void
 {
     header('X-Content-Type-Options: nosniff');
@@ -58,7 +60,7 @@ function csrf_input(): string
     return '<input type="hidden" name="csrf_token" value="' . htmlspecialchars(csrf_token(), ENT_QUOTES, 'UTF-8') . '">';
 }
 
-function verify_csrf_token(?string $token): bool
+function verify_csrf_token(mixed $token): bool
 {
     secure_session_start();
 
@@ -143,7 +145,7 @@ function reset_rate_limit(string $bucket, string $key): void
     }
 }
 
-function require_admin(?string $required_role = null): void
+function require_admin(?string $required_role = null, ?string $permission = null): void
 {
     secure_session_start();
 
@@ -155,7 +157,8 @@ function require_admin(?string $required_role = null): void
     global $pdo;
 
     try {
-        $stmt = $pdo->prepare('SELECT id, name, role FROM users_admin WHERE id = ?');
+        $stmt = $pdo->prepare('SELECT u.id, u.name, u.role, u.password, r.name AS role_name, r.permissions
+            FROM users_admin u JOIN admin_roles r ON r.code = u.role WHERE u.id = ? AND u.deleted_at IS NULL');
         $stmt->execute([$_SESSION['admin_id']]);
         $admin = $stmt->fetch();
     } catch (Throwable $e) {
@@ -164,7 +167,7 @@ function require_admin(?string $required_role = null): void
         exit('Servicio temporalmente no disponible.');
     }
 
-    if (!$admin) {
+    if (!$admin || !hash_equals(hash('sha256', $admin['password']), $_SESSION['admin_credential'] ?? '')) {
         $_SESSION = [];
         session_destroy();
         header('Location: login.php');
@@ -174,9 +177,14 @@ function require_admin(?string $required_role = null): void
     $_SESSION['admin_id'] = (int)$admin['id'];
     $_SESSION['admin_name'] = $admin['name'];
     $_SESSION['admin_role'] = $admin['role'];
+    $_SESSION['admin_role_name'] = $admin['role_name'];
+    $_SESSION['admin_permissions'] = admin_permissions($admin['role'], $admin['permissions']);
 
     if ($required_role !== null && $admin['role'] !== $required_role) {
         http_response_code(403);
         exit('Acceso denegado.');
+    }
+    if ($permission !== null) {
+        admin_require_permission($permission);
     }
 }

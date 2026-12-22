@@ -1,221 +1,201 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
+require_once __DIR__ . '/../includes/admin_accounts.php';
 require_admin('superadmin');
+send_security_headers(true);
 
-$page_title = "Gestión de Agentes & Usuarios";
+$page_title = 'Usuarios';
+$actor = (int)$_SESSION['admin_id'];
 $error = '';
-$success = '';
+$notice = $_SESSION['users_notice'] ?? '';
+unset($_SESSION['users_notice']);
 
-// Procesar Acciones CRUD
+$roles = $pdo->query("SELECT code, name FROM admin_roles ORDER BY FIELD(code, 'superadmin', 'admin', 'agent') = 0, name")->fetchAll(PDO::FETCH_KEY_PAIR);
+$mode = match ($_GET['mode'] ?? '') {
+    'new' => 'new', 'edit' => 'edit', 'delete' => 'delete', default => '',
+};
+$id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$user = ['id' => 0, 'name' => '', 'email' => '', 'role' => 'agent'];
+if (in_array($mode, ['edit', 'delete'], true)) {
+    $query = $pdo->prepare('SELECT id, name, email, role FROM users_admin WHERE id = ? AND deleted_at IS NULL');
+    $query->execute([$id ?: 0]);
+    $user = $query->fetch();
+    if (!$user) {
+        http_response_code(404);
+        exit('No se encontró el usuario.');
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
+    if (!$mode || !verify_csrf_token($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         exit('Solicitud no válida.');
     }
+    $name = trim(account_text($_POST, 'name'));
+    $email = strtolower(trim(account_text($_POST, 'email')));
+    $role = account_text($_POST, 'role');
+    $password = account_text($_POST, 'password');
+    $target = (int)$user['id'];
 
-    $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
-    
-    // Crear/Editar Usuario
-    if ($action === 'save') {
-        $id_value = $_POST['id'] ?? null;
-        $id = $id_value === null || $id_value === '' ? null : filter_var($id_value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        $name_value = $_POST['name'] ?? '';
-        $email_value = $_POST['email'] ?? '';
-        $password_value = $_POST['password'] ?? '';
-        $name = is_string($name_value) ? trim($name_value) : '';
-        $email = is_string($email_value) ? strtolower(trim($email_value)) : '';
-        $role = is_string($_POST['role'] ?? null) ? $_POST['role'] : '';
-        $password = is_string($password_value) ? $password_value : '';
-
-        if (
-            $id === false
-            ||
-            $name === ''
-            || mb_strlen($name) > 100
-            || !filter_var($email, FILTER_VALIDATE_EMAIL)
-            || !in_array($role, ['agent', 'admin', 'superadmin'], true)
-            || ($password !== '' && mb_strlen($password) < 12)
-        ) {
-            $error = 'Verifica nombre, correo, rol y una contraseña de al menos 12 caracteres.';
-            $id = null;
+    try {
+        if ($mode === 'delete' && $target === $actor) {
+            throw new DomainException('No puedes eliminar la cuenta con la que estás en sesión.');
         }
+        if ($mode !== 'delete' && ($name === '' || mb_strlen($name) > 100 || strlen($email) > 100
+            || !filter_var($email, FILTER_VALIDATE_EMAIL) || !isset($roles[$role])
+            || (($mode === 'new' || $password !== '') && !account_password_is_valid($password)))) {
+            throw new DomainException('Revisa el nombre, el correo, el rol y la contraseña.');
+        }
+        $password_hash = $mode !== 'delete' && $password !== '' ? password_hash($password, PASSWORD_DEFAULT) : null;
 
-        if ($error === '') {
-            try {
-                if ($id !== null) {
-                    if ($password !== '') {
-                        $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-                        $stmt = $pdo->prepare('UPDATE users_admin SET name = ?, email = ?, role = ?, password = ? WHERE id = ?');
-                        $stmt->execute([$name, $email, $role, $hashed_password, $id]);
-                    } else {
-                        $stmt = $pdo->prepare('UPDATE users_admin SET name = ?, email = ?, role = ? WHERE id = ?');
-                        $stmt->execute([$name, $email, $role, $id]);
-                    }
-                    $success = "Usuario actualizado correctamente.";
-                } elseif ($password !== '') {
-                    $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-                    $stmt = $pdo->prepare('INSERT INTO users_admin (name, email, password, role) VALUES (?, ?, ?, ?)');
-                    $stmt->execute([$name, $email, $hashed_password, $role]);
-                    $success = "Nuevo usuario creado exitosamente.";
-                } else {
-                    $error = "Por favor completa todos los campos para crear un agente.";
-                }
-            } catch (PDOException $e) {
-                error_log('Admin user operation failed: ' . $e->getMessage());
-                $error = 'No fue posible guardar el usuario. Verifica que el correo no esté registrado.';
+        admin_access_transaction($pdo, $actor, static function () use ($pdo, $mode, $actor, $target, $name, $email, $role, $password_hash): void {
+            if ($mode === 'new') {
+                $statement = $pdo->prepare('INSERT INTO users_admin (name, email, role, password) VALUES (?, ?, ?, ?)');
+                $statement->execute([$name, $email, $role, $password_hash]);
+                return;
             }
-        }
-    }
 
-    // Eliminar Usuario
-    if ($action === 'delete') {
-        $id_value = $_POST['id'] ?? null;
-        $id = filter_var($id_value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if ($id && $id != $_SESSION['admin_id']) {
-            $stmt = $pdo->prepare("DELETE FROM users_admin WHERE id = ?");
-            $stmt->execute([$id]);
-            $success = "Usuario eliminado del sistema.";
-        } else {
-            $error = "No puedes eliminar tu propia cuenta en sesión.";
+            $find = $pdo->prepare('SELECT role FROM users_admin WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+            $find->execute([$target]);
+            $current_role = $find->fetchColumn();
+            if (!$current_role) {
+                throw new DomainException('El usuario ya no está disponible.');
+            }
+
+            if ($mode === 'delete') {
+                // Retain the record referenced by historical replies and release the login email.
+                $deactivate = $pdo->prepare("UPDATE users_admin SET deleted_at = NOW(), role = 'agent', email = ? WHERE id = ?");
+                $deactivate->execute(['retired-' . $target . '-' . bin2hex(random_bytes(8)) . '@account.invalid', $target]);
+                return;
+            }
+
+            if ($target === $actor && $role !== $current_role) {
+                throw new DomainException('No puedes cambiar el rol de tu propia cuenta.');
+            }
+            $update = $pdo->prepare('UPDATE users_admin SET name = ?, email = ?, role = ?, password = COALESCE(?, password) WHERE id = ?');
+            $update->execute([$name, $email, $role, $password_hash, $target]);
+        });
+
+        if ($target === $actor && $password_hash !== null) {
+            session_regenerate_id(true);
+            $_SESSION['admin_credential'] = hash('sha256', $password_hash);
+        }
+        $_SESSION['users_notice'] = match ($mode) {
+            'new' => 'Usuario creado.', 'edit' => 'Usuario actualizado.', 'delete' => 'Usuario eliminado del panel.',
+        };
+        header('Location: users.php', true, 303);
+        exit;
+    } catch (Throwable $exception) {
+        $error = admin_access_error($exception, 'Ya existe una cuenta con ese correo.', 'No fue posible guardar el cambio. Comprueba que el rol siga disponible.');
+        if ($mode !== 'delete') {
+            $user = ['id' => $target, 'name' => $name, 'email' => $email, 'role' => $target === $actor ? $user['role'] : $role];
         }
     }
 }
 
-// Obtener todos los usuarios
-$users = $pdo->query("SELECT * FROM users_admin ORDER BY role DESC, name ASC")->fetchAll();
+$search = mb_substr(trim(account_text($_GET, 'search')), 0, 100);
+$filter = account_text($_GET, 'role');
+$filter = isset($roles[$filter]) ? $filter : '';
+$users = [];
+if ($mode === '') {
+    $where = ['u.deleted_at IS NULL'];
+    $params = [];
+    if ($search !== '') {
+        $where[] = '(u.name LIKE ? OR u.email LIKE ?)';
+        $params = ["%$search%", "%$search%"];
+    }
+    if ($filter !== '') {
+        $where[] = 'u.role = ?';
+        $params[] = $filter;
+    }
 
+    $statement = $pdo->prepare('SELECT u.id, u.name, u.email, u.created_at, r.name AS role_name
+        FROM users_admin u JOIN admin_roles r ON r.code = u.role
+        WHERE ' . implode(' AND ', $where) . ' ORDER BY u.name, u.id');
+    $statement->execute($params);
+    $users = $statement->fetchAll();
+}
+
+$escape = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 include 'layouts/head.php';
 include 'layouts/sidebar.php';
 ?>
-
 <main class="main-content">
     <?php include 'layouts/topnav.php'; ?>
+    <?php if ($notice): ?><p class="access-notice" role="status"><?= $escape($notice) ?></p><?php endif; ?>
+    <?php if ($error): ?><p class="access-notice access-error" role="alert"><?= $escape($error) ?></p><?php endif; ?>
 
-    <?php if ($success): ?>
-        <div class="card" style="background: #f0fdf4; color: #166534; border: 1.5px solid #bbf7d0; padding: 12px 18px; margin-bottom: 1.5rem;">
-            <i class="fa-solid fa-circle-check"></i> <?php echo $success; ?>
-        </div>
-    <?php endif; ?>
-    
-    <?php if ($error): ?>
-        <div class="card" style="background: #fef2f2; color: #991b1b; border: 1.5px solid #fecaca; padding: 12px 18px; margin-bottom: 1.5rem;">
-            <i class="fa-solid fa-circle-exclamation"></i> <?php echo $error; ?>
-        </div>
-    <?php endif; ?>
-
-    <div class="card" style="padding: 1.4rem 1.8rem;">
-        <div class="card-header-flex" style="margin-bottom: 0;">
-            <div>
-                <h3 class="card-header-title">Agentes & Administradores</h3>
-                <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 2px;">Gestión de accesos y roles autorizados para el sistema de PQRS.</p>
+    <?php if ($mode === ''): ?>
+        <div class="admin-intro">
+            <p>Administra las cuentas que pueden acceder al panel.</p>
+            <div class="access-actions">
+                <a class="btn btn-outline" href="roles.php">Ver roles y permisos</a>
+                <a class="btn btn-outline" href="invite_user.php">Invitar personal</a>
+                <a class="btn btn-primary" href="users.php?mode=new"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Nuevo usuario</a>
             </div>
-            <button class="btn btn-primary" onclick="openUserModal()">
-                <i class="fa-solid fa-user-plus"></i> Registrar Nuevo Usuario
-            </button>
         </div>
-    </div>
-
-    <div class="card-table">
-        <table>
-            <thead>
-                <tr>
-                    <th>Agente</th>
-                    <th>Correo Electrónico</th>
-                    <th>Rol de Acceso</th>
-                    <th>Fecha de Alta</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach($users as $u): ?>
-                <tr>
-                    <td>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <div class="avatar-circle">
-                                <?php echo strtoupper(substr($u['name'], 0, 1)); ?>
-                            </div>
-                            <strong style="color: var(--text-dark);"><?php echo htmlspecialchars($u['name']); ?></strong>
-                        </div>
-                    </td>
-                    <td style="font-size: 0.85rem; color: var(--text-secondary);"><?php echo htmlspecialchars($u['email']); ?></td>
-                    <td>
-                        <?php
-                        $role_labels = [
-                            'agent' => ['🎧 Agente de Soporte', 'bg-process'],
-                            'admin' => ['👔 Administrador', 'bg-resolved'],
-                            'superadmin' => ['🛡️ Super Administrador', 'bg-open']
-                        ];
-                        $role_display = $role_labels[$u['role']] ?? ['Rol no reconocido', 'bg-danger'];
-                        ?>
-                        <span class="status-badge <?php echo $role_display[1]; ?>" style="border-radius: 4px;">
-                            <?php echo $role_display[0]; ?>
-                        </span>
-                    </td>
-                    <td style="font-size: 0.82rem; color: var(--text-muted);"><?php echo date('d/m/Y', strtotime($u['created_at'])); ?></td>
-                    <td>
-                        <?php if ($u['id'] != $_SESSION['admin_id']): ?>
-                        <form method="POST" style="display:inline;" onsubmit="return confirm('¿Estás seguro de eliminar este usuario?');">
-                            <?php echo csrf_input(); ?>
-                            <input type="hidden" name="action" value="delete">
-                            <input type="hidden" name="id" value="<?php echo $u['id']; ?>">
-                            <button type="submit" class="btn btn-outline" style="padding: 5px 10px; font-size: 0.75rem; color: var(--danger); border-color: #fecaca;">
-                                <i class="fa-solid fa-trash-can"></i> Eliminar
-                            </button>
-                        </form>
-                        <?php else: ?>
-                            <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 700;">(Sesión Actual)</span>
-                        <?php endif; ?>
-                    </td>
-                </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Modal 21st.dev Style -->
-    <div id="userModal" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(15,23,42,0.6); backdrop-filter:blur(4px); z-index:100; align-items:center; justify-content:center;">
-        <div class="card" style="max-width:480px; width:100%; margin:0 20px; box-shadow: 0 20px 40px rgba(0,0,0,0.2);">
-            <div class="card-header-flex">
-                <h3 class="card-header-title">Registrar Nuevo Usuario</h3>
-                <button type="button" onclick="closeUserModal()" style="background:none; border:none; font-size:1.2rem; cursor:pointer; color:var(--text-muted);">&times;</button>
-            </div>
-            <form method="POST">
-                <?php echo csrf_input(); ?>
-                <input type="hidden" name="action" value="save">
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>Nombre Completo</label>
-                    <input type="text" name="name" class="form-control" required placeholder="Ej: Juan Pérez">
-                </div>
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>Correo Electrónico</label>
-                    <input type="email" name="email" class="form-control" required placeholder="juan.perez@compulago.com">
-                </div>
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>Contraseña</label>
-                    <input type="password" name="password" class="form-control" required placeholder="Contraseña de acceso">
-                </div>
-                <div class="form-group" style="margin-bottom: 1.5rem;">
-                    <label>Rol</label>
-                    <select name="role" class="form-control">
-                        <option value="agent">🎧 Agente de Soporte</option>
-                        <option value="admin">👔 Administrador</option>
-                        <option value="superadmin">🛡️ Super Administrador</option>
-                    </select>
-                </div>
-                <div style="display:flex; justify-content:flex-end; gap:10px;">
-                    <button type="button" class="btn btn-outline" onclick="closeUserModal()">Cancelar</button>
-                    <button type="submit" class="btn btn-primary">Guardar Usuario</button>
-                </div>
+        <div class="card filter-panel">
+            <form class="filters-bar" method="get" action="users.php" data-admin-get>
+                <div class="filter-field filter-search"><label for="user-search">Nombre o correo</label><input type="search" class="form-control" name="search" id="user-search" value="<?= $escape($search) ?>" maxlength="100"></div>
+                <div class="filter-field"><label for="user-role-filter">Rol</label><select class="form-control" name="role" id="user-role-filter">
+                    <option value="">Todos</option>
+                    <?php foreach ($roles as $code => $label): ?><option value="<?= $escape($code) ?>"<?= $code === $filter ? ' selected' : '' ?>><?= $escape($label) ?></option><?php endforeach; ?>
+                </select></div>
+                <button type="submit" class="btn btn-primary">Buscar</button>
+                <?php if ($search !== '' || $filter !== ''): ?><a class="btn btn-outline" href="users.php">Limpiar</a><?php endif; ?>
             </form>
         </div>
-    </div>
-
-<script data-admin-page-script>
-function openUserModal() {
-    document.getElementById('userModal').style.display = 'flex';
-}
-function closeUserModal() {
-    document.getElementById('userModal').style.display = 'none';
-}
-</script>
+        <div class="card-table" role="region" aria-label="Usuarios del panel" tabindex="0">
+            <table class="mobile-table" role="table">
+                <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Usuario</th><th role="columnheader" scope="col">Correo</th><th role="columnheader" scope="col">Rol</th><th role="columnheader" scope="col">Fecha de alta</th><th role="columnheader" scope="col">Acciones</th></tr></thead>
+                <tbody role="rowgroup">
+                    <?php if (!$users): ?><tr role="row"><td role="cell" colspan="5" class="admin-empty">No hay usuarios que coincidan con los filtros.</td></tr><?php endif; ?>
+                    <?php foreach ($users as $row): ?>
+                        <tr role="row">
+                            <td role="cell" data-label="Usuario"><strong><?= $escape($row['name']) ?></strong><?= (int)$row['id'] === $actor ? ' (tú)' : '' ?></td>
+                            <td role="cell" data-label="Correo"><?= $escape($row['email']) ?></td>
+                            <td role="cell" data-label="Rol"><span class="status-badge bg-resolved"><?= $escape($row['role_name']) ?></span></td>
+                            <td role="cell" data-label="Alta"><?= $row['created_at'] ? date('d/m/Y', strtotime($row['created_at'])) : '—' ?></td>
+                            <td role="cell" data-label="Acciones"><div class="access-actions">
+                                <a class="btn btn-outline" href="users.php?mode=edit&amp;id=<?= (int)$row['id'] ?>">Editar</a>
+                                <?php if ((int)$row['id'] !== $actor): ?><a class="btn btn-outline" href="users.php?mode=delete&amp;id=<?= (int)$row['id'] ?>">Eliminar</a><?php endif; ?>
+                            </div></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php else: ?>
+        <section class="card access-editor" aria-labelledby="user-editor-title">
+            <h2 class="card-header-title" id="user-editor-title"><?= match ($mode) { 'new' => 'Nuevo usuario', 'edit' => 'Editar usuario', 'delete' => 'Eliminar usuario' } ?></h2>
+            <form method="post" class="access-form" action="users.php?mode=<?= $mode ?>&amp;id=<?= (int)$user['id'] ?>">
+                <?= csrf_input() ?>
+                <?php if ($mode === 'delete'): ?>
+                    <p>La cuenta de <strong><?= $escape($user['name']) ?></strong> perderá el acceso al panel. Se conservarán sus respuestas en el historial de PQR.</p>
+                <?php else: ?>
+                    <div class="form-group"><label for="user-name">Nombre completo</label><input class="form-control" name="name" id="user-name" maxlength="100" value="<?= $escape($user['name']) ?>" required></div>
+                    <div class="form-group"><label for="user-email">Correo electrónico</label><input class="form-control" type="email" name="email" id="user-email" maxlength="100" value="<?= $escape($user['email']) ?>" required></div>
+                    <div class="form-group"><label for="user-role">Rol</label>
+                        <?php if ((int)$user['id'] === $actor): ?>
+                            <input type="hidden" name="role" value="<?= $escape($user['role']) ?>">
+                            <input class="form-control" id="user-role" value="<?= $escape($roles[$user['role']]) ?>" readonly>
+                        <?php else: ?>
+                            <select class="form-control" name="role" id="user-role" required>
+                                <?php foreach ($roles as $code => $label): ?><option value="<?= $escape($code) ?>"<?= $code === $user['role'] ? ' selected' : '' ?>><?= $escape($label) ?></option><?php endforeach; ?>
+                            </select>
+                        <?php endif; ?>
+                    </div>
+                    <div class="form-group">
+                        <label for="user-password"><?= $mode === 'new' ? 'Contraseña' : 'Nueva contraseña (opcional)' ?></label>
+                        <input type="password" name="password" class="form-control" id="user-password" minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="user-password-hint"<?= $mode === 'new' ? ' required' : '' ?>>
+                        <p id="user-password-hint" class="module-note"><?= $mode === 'new' ? 'Debe tener al menos 12 caracteres.' : 'Déjala vacía para conservar la contraseña actual.' ?></p>
+                    </div>
+                <?php endif; ?>
+                <div class="access-actions">
+                    <button class="btn <?= $mode === 'delete' ? 'btn-danger' : 'btn-primary' ?>" type="submit"<?= $mode === 'delete' && (int)$user['id'] === $actor ? ' disabled' : '' ?>><?= $mode === 'delete' ? 'Confirmar eliminación' : 'Guardar usuario' ?></button>
+                    <a class="btn btn-outline" href="users.php">Cancelar</a>
+                </div>
+            </form>
+        </section>
+    <?php endif; ?>
 <?php include 'layouts/footer.php'; ?>

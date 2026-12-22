@@ -22,6 +22,7 @@ define('DB_PASS', config_env('DB_PASSWORD', config_env('DB_PASS', '')));
 define('DB_PORT', config_env('DB_PORT', '3306'));
 
 define('UPLOAD_DIR', config_env('UPLOAD_DIR', dirname(__DIR__) . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'uploads'));
+define('PRIVATE_MAIL_DIR', config_env('PRIVATE_MAIL_DIR', dirname(__DIR__) . '/storage/mail'));
 define('RATE_LIMIT_DIR', config_env('RATE_LIMIT_DIR', sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'pqr-rate-limit'));
 
 // Resend SMTP relay. SMTP_PASS must contain the Resend API key.
@@ -41,7 +42,7 @@ define('WHATSAPP_API_VERSION', config_env('WHATSAPP_API_VERSION', 'v17.0'));
 
 define('SITE_URL', rtrim(config_env('SITE_URL', 'http://localhost:8085'), '/'));
 
-if (IS_PRODUCTION && (DB_USER === '' || DB_PASS === '' || MAIL_FROM_EMAIL === '')) {
+if (IS_PRODUCTION && (DB_USER === '' || DB_PASS === '')) {
     error_log('Required production configuration is missing.');
     http_response_code(500);
     exit('Servicio temporalmente no disponible.');

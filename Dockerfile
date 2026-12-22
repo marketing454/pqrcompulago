@@ -17,7 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-install pdo_mysql curl zip \
     && a2enmod rewrite headers \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /var/lib/pqr/uploads \
+    && mkdir -p /var/lib/pqr/uploads /var/lib/pqr/mail \
+    && chmod 0700 /var/lib/pqr/mail \
     && chown -R www-data:www-data /var/lib/pqr
 
 COPY docker/php.ini /usr/local/etc/php/conf.d/production.ini

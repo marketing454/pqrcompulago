@@ -1,9 +1,23 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
-require_admin();
+require_admin(permission: 'tickets.read');
+
+$is_preview = ($_GET['preview'] ?? '') === '1';
+if ($is_preview) {
+    send_security_headers(true);
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+        header('Allow: GET');
+        http_response_code(405);
+        exit;
+    }
+}
 
 $ticket_id = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if (!$ticket_id) {
+    if ($is_preview) {
+        http_response_code(404);
+        exit('Solicitud no encontrada.');
+    }
     header('Location: tickets.php');
     exit;
 }
@@ -18,12 +32,9 @@ if (!$ticket) {
     exit('Ticket no encontrado.');
 }
 
-$reply_success = false;
-$reply_failed = false;
-$status_updated = false;
-
 // Procesar Respuestas o Cambio de Estado
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    admin_require_permission('tickets.write');
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
         http_response_code(403);
         exit('Solicitud no válida.');
@@ -38,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $stmt = $pdo->prepare("UPDATE tickets SET status = ? WHERE id = ?");
         $stmt->execute([$new_status, $ticket_id]);
-        $status_updated = true;
+        $_SESSION['ticket_feedback'][$ticket_id] = 'status_updated';
     }
     
     $message_value = $_POST['message'] ?? '';
@@ -48,19 +59,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             http_response_code(422);
             exit('La respuesta supera el tamaño permitido.');
         }
-        $is_internal = isset($_POST['is_internal']) ? 1 : 0;
+        $is_internal = (($_POST['reply_visibility'] ?? '') === 'internal' || isset($_POST['is_internal'])) ? 1 : 0;
         
-        $stmt = $pdo->prepare("INSERT INTO ticket_replies (ticket_id, user_id, message, is_internal) VALUES (?, ?, ?, ?)");
-        $stmt->execute([$ticket_id, $_SESSION['admin_id'], $message, $is_internal]);
+        $stmt = $pdo->prepare('INSERT INTO ticket_replies (ticket_id, user_id, message, is_internal, email_status) VALUES (?, ?, ?, ?, ?)');
+        $stmt->execute([$ticket_id, $_SESSION['admin_id'], $message, $is_internal, $is_internal ? null : 'pending']);
+        $reply_id = (int)$pdo->lastInsertId();
+        $_SESSION['ticket_feedback'][$ticket_id] = 'note_saved';
         
         if (!$is_internal) {
+            $reply_success = false;
             try {
                 require_once __DIR__ . '/../includes/Mailer.php';
                 $reply_success = Mailer::sendTicketReply($ticket['client_email'], $ticket['client_name'], $ticket['radicado'], $message);
             } catch (Throwable $e) {
                 error_log('Ticket reply email failed for ' . $ticket['radicado'] . ': ' . $e->getMessage());
             }
-            $reply_failed = !$reply_success;
+            try {
+                $delivery = $pdo->prepare('UPDATE ticket_replies SET email_status = ? WHERE id = ?');
+                $delivery->execute([$reply_success ? 'accepted' : 'unconfirmed', $reply_id]);
+            } catch (PDOException $exception) {
+                error_log('Unable to record email submission for reply ' . $reply_id);
+            }
+            $_SESSION['ticket_feedback'][$ticket_id] = $reply_success ? 'email_accepted' : 'email_unconfirmed';
 
             try {
                 require_once __DIR__ . '/../includes/WhatsAppService.php';
@@ -71,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    header("Location: view_ticket.php?id=" . $ticket_id . ($reply_success ? "&sent=1" : "") . ($reply_failed ? "&send_failed=1" : "") . ($status_updated ? "&updated=1" : ""));
+    header('Location: view_ticket.php?id=' . $ticket_id . (isset($_POST['send_reply']) ? '#ticket-conversation' : ''), true, 303);
     exit;
 }
 
@@ -85,7 +105,26 @@ $stmt = $pdo->prepare("SELECT tr.*, u.name as user_name FROM ticket_replies tr L
 $stmt->execute([$ticket_id]);
 $replies = $stmt->fetchAll();
 
-$page_title = "Ticket #" . $ticket['radicado'];
+if ($is_preview) {
+    $reply_files = [];
+    if ($replies) {
+        $attachments = $pdo->prepare('SELECT f.id, f.reply_id, f.file_name FROM ticket_reply_files f
+            INNER JOIN ticket_replies tr ON tr.id = f.reply_id WHERE tr.ticket_id = ? ORDER BY f.id');
+        $attachments->execute([$ticket_id]);
+        foreach ($attachments->fetchAll() as $attachment) {
+            $reply_files[$attachment['reply_id']][] = $attachment;
+        }
+    }
+    ob_start();
+    include __DIR__ . '/layouts/ticket_preview.php';
+    $preview = ob_get_clean();
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['html' => $preview], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+    exit;
+}
+
+$page_title = "Solicitud " . $ticket['radicado'];
+$topnav_heading = 'Gestión de solicitudes';
 include 'layouts/head.php';
 include 'layouts/sidebar.php';
 
@@ -94,458 +133,262 @@ $wa_phone = preg_replace('/[^0-9]/', '', $ticket['client_phone']);
 
 // Fechas formateadas en español
 $timestamp = strtotime($ticket['created_at']);
-$meses = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
-$fecha_formateada = date('d', $timestamp) . ' ' . $meses[(int)date('m', $timestamp)-1] . ' ' . date('Y', $timestamp);
-$hora_formateada = date('H:i', $timestamp) . ' hrs';
+$meses = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+$fecha_formateada = $timestamp ? date('j', $timestamp) . ' ' . $meses[(int)date('m', $timestamp) - 1] . ' ' . date('Y, H:i', $timestamp) : 'Sin registrar';
+$escape_detail = static fn(?string $value): string => htmlspecialchars($value ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$initials = '';
+foreach (array_slice(preg_split('/\s+/u', trim($ticket['client_name']), -1, PREG_SPLIT_NO_EMPTY), 0, 2) as $part) {
+    $initials .= mb_strtoupper(mb_substr($part, 0, 1));
+}
+$document_label = 'Documento';
+$document_number = trim($ticket['client_document'] ?? '');
+if (preg_match('/\A(Cédula de Ciudadanía|Cédula de Extranjería|NIT|Pasaporte)\s+(.+)\z/iu', $document_number, $document_parts)) {
+    $document_label = mb_convert_case($document_parts[1], MB_CASE_LOWER, 'UTF-8');
+    $document_label = $document_label === 'nit' ? 'NIT' : mb_strtoupper(mb_substr($document_label, 0, 1)) . mb_substr($document_label, 1);
+    $document_number = $document_parts[2];
+}
+$phone_display = preg_match('/\A57(\d{3})(\d{3})(\d{4})\z/', $wa_phone, $phone_parts)
+    ? '+57 ' . $phone_parts[1] . ' ' . $phone_parts[2] . ' ' . $phone_parts[3]
+    : $ticket['client_phone'];
+$status_style = ['Abierto' => 'open', 'En Proceso' => 'working', 'Resuelto' => 'resolved'][$ticket['status']] ?? 'closed';
+$can_update_ticket = admin_can('tickets.write');
+$ticket_feedback = $_SESSION['ticket_feedback'][$ticket_id] ?? '';
+unset($_SESSION['ticket_feedback'][$ticket_id]);
+$reply_feedback = [
+    'note_saved' => 'Nota interna guardada.',
+    'email_accepted' => 'Respuesta guardada. El proveedor de correo aceptó el envío.',
+    'email_unconfirmed' => 'Respuesta guardada. El envío por correo quedó sin confirmar.',
+];
 ?>
 
-<style data-admin-page-style>
-    .ticket-workspace {
-        display: grid;
-        grid-template-columns: 1fr 340px;
-        gap: 1.8rem;
-        align-items: start;
-    }
-
-    @media (max-width: 1100px) {
-        .ticket-workspace { grid-template-columns: 1fr; }
-    }
-
-    /* Bento Hero Banner */
-    .ticket-hero-banner {
-        background: #ffffff;
-        border: 1px solid var(--border-color);
-        border-radius: var(--radius-md);
-        padding: 1.8rem 2rem;
-        margin-bottom: 1.8rem;
-        box-shadow: var(--shadow-subtle);
-        border-top: 4px solid var(--compu-green);
-    }
-
-    .hero-top-row {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        flex-wrap: wrap;
-        gap: 15px;
-        padding-bottom: 1.2rem;
-        border-bottom: 1px solid #f1f5f9;
-        margin-bottom: 1.4rem;
-    }
-
-    .radicado-badge-big {
-        display: inline-flex;
-        align-items: center;
-        gap: 10px;
-        background: #fcfef7;
-        border: 1.5px solid rgba(176, 200, 11, 0.6);
-        padding: 8px 16px;
-        border-radius: var(--radius-sm);
-    }
-
-    .radicado-badge-big span {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-        font-size: 1.3rem;
-        font-weight: 800;
-        color: var(--compu-green-dark);
-        letter-spacing: 0.5px;
-    }
-
-    .datetime-tag {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
-        padding: 8px 14px;
-        border-radius: var(--radius-sm);
-        font-size: 0.86rem;
-        font-weight: 700;
-        color: var(--text-dark);
-    }
-
-    /* Client Details Grid */
-    .client-details-strip {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-        gap: 1.4rem;
-    }
-
-    .client-detail-box {
-        display: flex;
-        flex-direction: column;
-    }
-
-    .detail-box-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        font-weight: 800;
-        color: var(--text-muted);
-        letter-spacing: 0.6px;
-        margin-bottom: 4px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .detail-box-value {
-        font-size: 0.92rem;
-        font-weight: 700;
-        color: var(--text-dark);
-        word-break: break-word;
-    }
-
-    .email-highlight {
-        color: #0284c7;
-        text-decoration: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-    }
-
-    .email-highlight:hover {
-        text-decoration: underline;
-    }
-
-    /* Conversation Bubble Timeline */
-    .timeline-container {
-        display: flex;
-        flex-direction: column;
-        gap: 1.2rem;
-        margin-top: 1.8rem;
-    }
-
-    .bubble {
-        padding: 1.2rem 1.5rem;
-        border-radius: var(--radius-md);
-        position: relative;
-        max-width: 88%;
-        box-shadow: var(--shadow-subtle);
-        animation: fadeIn 0.25s ease;
-    }
-
-    .bubble.client {
-        align-self: flex-start;
-        background: #ffffff;
-        border: 1px solid #e2e8f0;
-        border-bottom-left-radius: 2px;
-    }
-
-    .bubble.agent {
-        align-self: flex-end;
-        background: #f8faf2;
-        border: 1.5px solid rgba(176, 200, 11, 0.45);
-        border-bottom-right-radius: 2px;
-    }
-
-    .bubble.internal {
-        align-self: center;
-        width: 100%;
-        max-width: 100%;
-        background: #fffdf5;
-        border: 1.5px dashed #f59e0b;
-    }
-
-    .bubble-meta {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 0.76rem;
-        color: var(--text-muted);
-        margin-bottom: 8px;
-        font-weight: 600;
-    }
-
-    .reply-box-card {
-        background: #ffffff;
-        border: 1.5px solid var(--border-color);
-        border-radius: var(--radius-md);
-        padding: 1.6rem;
-        margin-top: 1.8rem;
-        box-shadow: var(--shadow-subtle);
-    }
-
-    .file-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        padding: 8px 14px;
-        background: #f8fafc;
-        border: 1.5px solid #e2e8f0;
-        border-radius: var(--radius-sm);
-        color: var(--text-dark);
-        text-decoration: none;
-        font-size: 0.82rem;
-        font-weight: 600;
-        transition: all 0.2s ease;
-    }
-
-    .file-chip:hover {
-        border-color: var(--compu-green);
-        background: var(--compu-green-soft);
-        color: var(--compu-green-dark);
-    }
-
-    .email-dispatch-notice {
-        background: #f0f9ff;
-        border: 1px solid #bae6fd;
-        border-radius: var(--radius-sm);
-        padding: 10px 14px;
-        font-size: 0.83rem;
-        color: #0369a1;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        margin-bottom: 1rem;
-    }
-</style>
-
-<main class="main-content">
+<main class="main-content ticket-detail">
     <?php include 'layouts/topnav.php'; ?>
 
-    <?php if (isset($_GET['sent'])): ?>
-        <div class="card" style="background: #f0fdf4; color: #166534; border: 1.5px solid #bbf7d0; padding: 12px 18px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 10px;">
-            <i class="fa-solid fa-circle-check" style="font-size: 1.1rem;"></i>
-            <span><strong>¡Respuesta registrada exitosamente!</strong> Se ha enviado la notificación oficial por correo a <strong><?php echo htmlspecialchars($ticket['client_email']); ?></strong>.</span>
-        </div>
+    <?php if ($ticket_feedback === 'status_updated'): ?>
+        <p class="resend-feedback" role="status">Estado actualizado a <strong><?= $escape_detail($ticket['status']) ?></strong>.</p>
     <?php endif; ?>
 
-    <?php if (isset($_GET['updated'])): ?>
-        <div class="card" style="background: #f0fdf4; color: #166534; border: 1.5px solid #bbf7d0; padding: 12px 18px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 10px;">
-            <i class="fa-solid fa-circle-check" style="font-size: 1.1rem;"></i>
-            <span>Estado de la solicitud actualizado correctamente a <strong><?php echo htmlspecialchars($ticket['status']); ?></strong>.</span>
-        </div>
-    <?php endif; ?>
+    <a href="tickets.php" class="ticket-detail-back"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Volver a solicitudes</a>
 
-    <?php if (isset($_GET['send_failed'])): ?>
-        <div class="card" style="background: #fff7ed; color: #9a3412; border: 1.5px solid #fed7aa; padding: 12px 18px; margin-bottom: 1.5rem; display: flex; align-items: center; gap: 10px;">
-            <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.1rem;"></i>
-            <span><strong>Respuesta guardada, pero no se pudo enviar el correo.</strong> Revisa la configuración SMTP de Resend y reintenta la notificación.</span>
-        </div>
-    <?php endif; ?>
-
-    <!-- Bento Hero Banner Principal -->
-    <div class="ticket-hero-banner">
-        
-        <!-- Fila 1: Radicado, Fecha/Hora exacta y Estados -->
-        <div class="hero-top-row">
-            <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
-                <div class="radicado-badge-big">
-                    <i class="fa-solid fa-hashtag" style="color: var(--compu-green-dark);"></i>
-                    <span><?php echo htmlspecialchars($ticket['radicado']); ?></span>
-                </div>
-                <span class="status-badge <?php 
-                    echo $ticket['status'] == 'Abierto' ? 'bg-open' : ($ticket['status'] == 'En Proceso' ? 'bg-process' : ($ticket['status'] == 'Resuelto' ? 'bg-resolved' : 'bg-danger')); 
-                ?>" style="font-size: 0.85rem; padding: 6px 14px;">
-                    <?php if ($ticket['status'] == 'Abierto'): ?>
-                        <span class="pulse-dot-red"></span>
+    <section class="ticket-hero-banner" aria-labelledby="ticket-reference">
+        <header class="ticket-hero-header">
+            <div class="ticket-hero-identity">
+                <p>Solicitud de <?= $escape_detail(mb_strtolower($ticket['type'])) ?></p>
+                <div class="ticket-hero-id-row">
+                    <h2 id="ticket-reference"><?= $escape_detail($ticket['radicado']) ?></h2>
+                    <button type="button" class="ticket-copy" data-ticket-copy aria-label="Copiar radicado" title="Copiar radicado" hidden>
+                        <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                    </button>
+                    <?php if (!$can_update_ticket): ?>
+                        <span class="ticket-hero-status ticket-status-<?= $status_style ?>"><?= $escape_detail($ticket['status']) ?></span>
                     <?php endif; ?>
-                    <?php echo htmlspecialchars($ticket['status']); ?>
-                </span>
-                <span class="type-badge-pill" style="font-size: 0.85rem; padding: 6px 14px;">
-                    <?php echo htmlspecialchars($ticket['type']); ?>
-                </span>
-            </div>
-
-            <div class="datetime-tag">
-                <i class="fa-solid fa-calendar-day" style="color: var(--compu-green-dark);"></i>
-                <span>Radicado el <strong><?php echo $fecha_formateada; ?></strong> a las <strong><?php echo $hora_formateada; ?></strong></span>
-            </div>
-        </div>
-
-        <!-- Fila 2: Información Integral del Cliente (Nombre, Correo, Documento, Teléfono, Ciudad) -->
-        <div class="client-details-strip">
-            
-            <div class="client-detail-box">
-                <span class="detail-box-label"><i class="fa-solid fa-user"></i> Cliente</span>
-                <span class="detail-box-value"><?php echo htmlspecialchars($ticket['client_name']); ?></span>
-            </div>
-
-            <div class="client-detail-box">
-                <span class="detail-box-label"><i class="fa-solid fa-envelope"></i> Correo Electrónico</span>
-                <span class="detail-box-value">
-                    <a href="mailto:<?php echo htmlspecialchars($ticket['client_email']); ?>" class="email-highlight" title="Enviar correo">
-                        <?php echo htmlspecialchars($ticket['client_email']); ?>
-                    </a>
-                </span>
-            </div>
-
-            <div class="client-detail-box">
-                <span class="detail-box-label"><i class="fa-solid fa-id-card"></i> Documento</span>
-                <span class="detail-box-value"><?php echo htmlspecialchars($ticket['client_document'] ?: 'No registrado'); ?></span>
-            </div>
-
-            <div class="client-detail-box">
-                <span class="detail-box-label"><i class="fa-brands fa-whatsapp" style="color: #16a34a;"></i> WhatsApp / Teléfono</span>
-                <span class="detail-box-value">
-                    <a href="https://wa.me/<?php echo $wa_phone; ?>" target="_blank" rel="noopener noreferrer" style="color: var(--compu-green-dark); text-decoration: none;" title="Abrir chat en WhatsApp">
-                        <?php echo htmlspecialchars($ticket['client_phone']); ?>
-                    </a>
-                </span>
-            </div>
-
-            <div class="client-detail-box">
-                <span class="detail-box-label"><i class="fa-solid fa-location-dot"></i> Ubicación</span>
-                <span class="detail-box-value"><?php echo htmlspecialchars($ticket['ciudad'] ?: ($ticket['department'] ?: 'N/A')); ?></span>
-            </div>
-
-        </div>
-
-    </div>
-
-    <!-- Workspace Grid -->
-    <div class="ticket-workspace">
-        
-        <!-- Left: Main Discussion -->
-        <div class="workspace-main">
-            
-            <!-- Solicitud Original -->
-            <div class="card">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-                    <h3 style="font-size: 1.25rem; font-weight: 800; color: var(--text-dark);">
-                        <?php echo htmlspecialchars($ticket['subject']); ?>
-                    </h3>
-                    <span style="font-size: 0.8rem; color: var(--text-muted); font-weight: 600;">
-                        <i class="fa-regular fa-clock"></i> Ingreso: <?php echo date('d/m/Y H:i', $timestamp); ?>
-                    </span>
+                    <span id="ticket-copy-status" class="ticket-copy-status" role="status"></span>
                 </div>
-
-                <div style="line-height: 1.7; color: var(--text-secondary); font-size: 0.95rem; white-space: pre-line;">
-                    <?php echo htmlspecialchars($ticket['description']); ?>
+            </div>
+            <div class="ticket-hero-tools">
+                <div class="ticket-hero-date">
+                    <p><i class="fa-regular fa-calendar" aria-hidden="true"></i> Fecha de radicación</p>
+                    <time<?= $timestamp ? ' datetime="' . date('c', $timestamp) . '"' : '' ?>><?= $escape_detail($fecha_formateada) ?></time>
                 </div>
-
-                <!-- Archivos Adjuntos -->
-                <?php if (!empty($files)): ?>
-                <div style="margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid #f1f5f9;">
-                    <div class="detail-box-label" style="margin-bottom: 10px;">
-                        <i class="fa-solid fa-paperclip"></i> Documentos y Evidencias Adjuntas (<?php echo count($files); ?>)
-                    </div>
-                    <div style="display: flex; flex-wrap: wrap; gap: 10px;">
-                        <?php foreach($files as $f): ?>
-                         <a href="download_file.php?id=<?php echo (int)$f['id']; ?>" target="_blank" rel="noopener noreferrer" class="file-chip">
-                            <i class="fa-solid fa-file-arrow-down" style="color: var(--compu-green-dark);"></i>
-                            <span><?php echo htmlspecialchars($f['file_name']); ?></span>
-                        </a>
-                        <?php endforeach; ?>
-                    </div>
-                </div>
+                <?php if ($can_update_ticket): ?>
+                    <form method="POST" class="ticket-hero-status-form">
+                        <?= csrf_input() ?>
+                        <label for="ticket-status">Estado de la solicitud</label>
+                        <div class="ticket-hero-status-controls">
+                            <div class="ticket-hero-status-field">
+                                <select id="ticket-status" name="status">
+                                    <option value="Abierto" <?= $ticket['status'] === 'Abierto' ? 'selected' : '' ?>>Abierto</option>
+                                    <option value="En Proceso" <?= $ticket['status'] === 'En Proceso' ? 'selected' : '' ?>>En proceso</option>
+                                    <option value="Resuelto" <?= $ticket['status'] === 'Resuelto' ? 'selected' : '' ?>>Resuelto</option>
+                                    <option value="Cerrado" <?= $ticket['status'] === 'Cerrado' ? 'selected' : '' ?>>Cerrado</option>
+                                </select>
+                            </div>
+                            <button type="submit" name="update_status" class="ticket-hero-status-save">
+                                <i class="fa-solid fa-check" aria-hidden="true"></i> Guardar
+                            </button>
+                        </div>
+                    </form>
                 <?php endif; ?>
             </div>
+        </header>
 
-            <!-- Historial de Conversación / Timeline -->
-            <div class="timeline-container">
-                <div style="text-align: center; position: relative; margin: 0.5rem 0;">
-                    <hr style="border: 0; border-top: 1px solid #e2e8f0;">
-                    <span style="background: var(--main-bg); position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 0 15px; font-size: 0.72rem; color: var(--text-muted); font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Historial de Respuestas & Gestión
-                    </span>
+        <div class="ticket-hero-body">
+            <div class="ticket-hero-client">
+                <div class="ticket-hero-person">
+                    <span class="ticket-hero-avatar" aria-hidden="true"><?= $escape_detail($initials) ?></span>
+                    <div><p class="ticket-hero-label">Cliente</p><strong class="ticket-hero-name"><?= $escape_detail($ticket['client_name']) ?></strong></div>
                 </div>
+                <dl class="ticket-hero-fields">
+                    <div><dt><?= $escape_detail($document_label) ?></dt><dd><?= $escape_detail($document_number !== '' ? $document_number : 'Sin registrar') ?></dd></div>
+                    <div><dt>Ubicación</dt><dd><?= $escape_detail($ticket['ciudad'] ?: ($ticket['department'] ?: 'Sin registrar')) ?></dd></div>
+                </dl>
+            </div>
 
-                <?php foreach($replies as $reply): ?>
-                <div class="bubble <?php echo $reply['user_id'] ? 'agent' : 'client'; ?> <?php echo $reply['is_internal'] ? 'internal' : ''; ?>">
-                    <div class="bubble-meta">
-                        <strong>
-                            <?php if ($reply['is_internal']): ?>
-                                <span style="color: #b45309;"><i class="fa-solid fa-lock"></i> Nota Interna Privada</span>
-                            <?php elseif ($reply['user_id']): ?>
-                                <span style="color: var(--compu-green-dark);"><i class="fa-solid fa-headset"></i> <?php echo htmlspecialchars($reply['user_name'] ?? 'Agente'); ?> (Respuesta Oficial)</span>
-                            <?php else: ?>
-                                <span style="color: var(--text-dark);"><i class="fa-solid fa-user"></i> <?php echo htmlspecialchars($ticket['client_name']); ?></span>
-                            <?php endif; ?>
-                        </strong>
-                        <span><?php echo date('d/m/Y H:i', strtotime($reply['created_at'])); ?></span>
-                    </div>
-                    <div style="line-height: 1.6; font-size: 0.92rem; color: var(--text-secondary);">
-                        <?php echo nl2br(htmlspecialchars($reply['message'])); ?>
-                    </div>
-                </div>
+            <ul class="ticket-hero-contacts">
+                <li>
+                    <span class="ticket-contact-icon" aria-hidden="true"><i class="fa-regular fa-envelope"></i></span>
+                    <div><p class="ticket-hero-label">Correo electrónico</p><strong><?= $escape_detail($ticket['client_email'] ?: 'Sin registrar') ?></strong></div>
+                    <?php if (filter_var($ticket['client_email'], FILTER_VALIDATE_EMAIL)): ?>
+                        <a href="mailto:<?= $escape_detail($ticket['client_email']) ?>" class="ticket-contact-button">Enviar correo <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                    <?php endif; ?>
+                </li>
+                <li>
+                    <span class="ticket-contact-icon" aria-hidden="true"><i class="fa-solid fa-phone"></i></span>
+                    <div><p class="ticket-hero-label">WhatsApp / Teléfono</p><strong><?= $escape_detail($phone_display ?: 'Sin registrar') ?></strong></div>
+                    <?php if ($wa_phone !== ''): ?>
+                        <a href="https://wa.me/<?= $wa_phone ?>" class="ticket-contact-button ticket-contact-primary" target="_blank" rel="noopener noreferrer">Abrir WhatsApp <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></a>
+                    <?php endif; ?>
+                </li>
+            </ul>
+        </div>
+    </section>
+
+    <section class="ticket-request-card" aria-labelledby="ticket-request-title">
+        <div class="ticket-request-content">
+            <header class="ticket-request-header">
+                <h2 id="ticket-request-title">Descripción</h2>
+                <p class="ticket-request-date">
+                    <i class="fa-regular fa-clock" aria-hidden="true"></i>
+                    Ingreso: <?php if ($timestamp !== false): ?>
+                        <time datetime="<?= date(DATE_ATOM, $timestamp) ?>"><?= $escape_detail($fecha_formateada) ?></time>
+                    <?php else: ?>
+                        <?= $escape_detail($fecha_formateada) ?>
+                    <?php endif; ?>
+                </p>
+            </header>
+            <div class="ticket-request-description"><?= $escape_detail($ticket['description']) ?></div>
+            <?php if ($files): ?>
+                <ul class="ticket-request-files" aria-label="Archivos adjuntos">
+                    <?php
+                    $request_attachment_count = count($files);
+                    foreach ($files as $request_attachment_index => $file) {
+                        include __DIR__ . '/layouts/ticket_attachment.php';
+                    }
+                    unset($request_attachment_count, $request_attachment_index);
+                    ?>
+                </ul>
+            <?php endif; ?>
+        </div>
+    </section>
+
+    <section class="ticket-conversation" id="ticket-conversation" aria-labelledby="ticket-conversation-title">
+        <header class="ticket-conversation-heading">
+            <i class="fa-regular fa-comments" aria-hidden="true"></i>
+            <div>
+                <h2 id="ticket-conversation-title">Conversación de la solicitud</h2>
+                <p class="module-note"><?= count($replies) ?> <?= count($replies) === 1 ? 'mensaje' : 'mensajes' ?></p>
+            </div>
+            <?php if ($can_update_ticket): ?>
+                <a class="ticket-compose-link" href="#reply-message"><i class="fa-solid fa-reply" aria-hidden="true"></i> Responder</a>
+            <?php endif; ?>
+        </header>
+
+        <?php if (isset($reply_feedback[$ticket_feedback])): ?>
+            <p class="ticket-conversation-feedback<?= $ticket_feedback === 'email_unconfirmed' ? ' is-warning' : '' ?>" role="status">
+                <?= $reply_feedback[$ticket_feedback] ?>
+                <?php if ($ticket_feedback === 'email_unconfirmed' && ($_SESSION['admin_role'] ?? '') === 'superadmin'): ?>
+                    <a href="resend_settings.php">Revisar Resend</a>
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
+
+        <?php if (!$replies): ?>
+            <div class="ticket-conversation-empty">
+                <i class="fa-regular fa-message" aria-hidden="true"></i>
+                <p>Aún no hay respuestas ni notas internas.</p>
+            </div>
+        <?php else: ?>
+            <ol class="ticket-thread" aria-label="Historial de respuestas">
+                <?php foreach ($replies as $reply): ?>
+                    <?php
+                    $private = (bool)$reply['is_internal'];
+                    $agent = $reply['user_id'] !== null;
+                    $author = $agent ? ($reply['user_name'] ?? 'Agente') : $ticket['client_name'];
+                    if ($private && !$agent) {
+                        $author = 'Equipo de soporte';
+                    }
+                    $kind = $private ? 'Nota interna' : ($agent ? 'Respuesta al cliente' : 'Mensaje del cliente');
+                    $icon = $private ? 'fa-lock' : ($agent ? 'fa-headset' : 'fa-user');
+                    $reply_time = strtotime($reply['created_at']);
+                    $email_status = $agent && !$private ? ($reply['email_status'] ?? null) : null;
+                    $delivery_label = match ($email_status) {
+                        'accepted' => 'Envío aceptado',
+                        'pending', 'unconfirmed' => 'Correo sin confirmar',
+                        default => '',
+                    };
+                    ?>
+                    <li class="ticket-thread-entry<?= $private ? ' is-private' : '' ?>">
+                        <span class="ticket-thread-icon" aria-hidden="true"><i class="fa-solid <?= $icon ?>"></i></span>
+                        <article class="ticket-thread-message">
+                            <header class="ticket-thread-meta">
+                                <strong><?= $escape_detail($author) ?></strong>
+                                <span class="ticket-thread-kind"><?= $kind ?></span>
+                                <?php if ($delivery_label !== ''): ?>
+                                    <span class="ticket-thread-delivery<?= $email_status === 'accepted' ? ' is-accepted' : '' ?>">
+                                        <i class="fa-solid <?= $email_status === 'accepted' ? 'fa-circle-check' : 'fa-circle-exclamation' ?>" aria-hidden="true"></i> <?= $delivery_label ?>
+                                    </span>
+                                <?php endif; ?>
+                                <?php if ($reply_time !== false): ?>
+                                    <time datetime="<?= date(DATE_ATOM, $reply_time) ?>"><?= date('d/m/Y, H:i', $reply_time) ?></time>
+                                <?php endif; ?>
+                            </header>
+                            <p><?= $escape_detail($reply['message']) ?></p>
+                        </article>
+                    </li>
                 <?php endforeach; ?>
-            </div>
+            </ol>
+        <?php endif; ?>
 
-            <!-- Caja de Respuesta -->
-            <div class="reply-box-card">
-                <div class="card-header-flex" style="margin-bottom: 1rem;">
-                    <h4 style="font-size: 1.05rem; font-weight: 800; color: var(--text-dark);">
-                        <i class="fa-solid fa-reply" style="color: var(--compu-green-dark);"></i> Redactar Respuesta al Cliente
-                    </h4>
+        <?php if ($can_update_ticket): ?>
+            <form method="post" class="ticket-composer">
+                <?= csrf_input() ?>
+                <fieldset class="ticket-composer-modes">
+                    <legend>Tipo de mensaje</legend>
+                    <label>
+                        <input type="radio" name="reply_visibility" value="public" checked>
+                        <i class="fa-solid fa-reply" aria-hidden="true"></i> Responder al cliente
+                    </label>
+                    <label>
+                        <input type="radio" name="reply_visibility" value="internal">
+                        <i class="fa-solid fa-lock" aria-hidden="true"></i> Nota interna
+                    </label>
+                </fieldset>
+                <div class="ticket-composer-context">
+                    <p class="ticket-composer-recipient"><i class="fa-regular fa-envelope" aria-hidden="true"></i> Para <strong><?= $escape_detail($ticket['client_email'] ?: 'Sin correo registrado') ?></strong></p>
+                    <p class="ticket-composer-private"><i class="fa-solid fa-lock" aria-hidden="true"></i> Visible solo para el equipo de soporte.</p>
                 </div>
-
-                <!-- Aviso de Envío Automático de Correo -->
-                <div id="emailNotice" class="email-dispatch-notice">
-                    <i class="fa-solid fa-paper-plane" style="font-size: 1.1rem;"></i>
-                    <span>Al enviar esta respuesta, se despachará automáticamente un correo electrónico oficial a <strong style="text-decoration: underline;"><?php echo htmlspecialchars($ticket['client_email']); ?></strong>.</span>
-                </div>
-
-                <form method="POST">
-                    <?php echo csrf_input(); ?>
-                    <div style="margin-bottom: 1rem;">
-                        <textarea name="message" class="form-control" style="min-height: 120px; border-color: #cbd5e1; resize: vertical; line-height: 1.6;" placeholder="Escribe aquí tu respuesta para resolver o dar seguimiento a este requerimiento..." required></textarea>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-                        <div style="display: flex; align-items: center; gap: 10px; background: #fffbe6; padding: 8px 14px; border-radius: var(--radius-sm); border: 1px solid #fef08a;">
-                            <input type="checkbox" name="is_internal" id="is_internal" onchange="toggleNotice(this)" style="width: 16px; height: 16px; cursor: pointer; accent-color: #d97706;">
-                            <label for="is_internal" style="font-size: 0.82rem; cursor: pointer; font-weight: 700; color: #b45309; margin: 0;">Marcar como Nota Interna Privada (No se envía correo)</label>
-                        </div>
-                        <button type="submit" name="send_reply" class="btn btn-primary" style="padding: 10px 22px;">
-                            <i class="fa-solid fa-paper-plane"></i> Enviar Respuesta
-                        </button>
-                    </div>
-                </form>
-            </div>
-
-        </div>
-
-        <!-- Right: Actions & Sidebar Details -->
-        <div class="workspace-sidebar">
-            <div class="card" style="padding: 1.4rem;">
-                <h4 class="detail-box-label" style="margin-bottom: 1rem;"><i class="fa-solid fa-sliders"></i> Control de Estado</h4>
-                <form method="POST">
-                    <?php echo csrf_input(); ?>
-                    <select name="status" class="form-control" style="margin-bottom: 1rem; font-weight: 700;">
-                        <option value="Abierto" <?php echo $ticket['status'] == 'Abierto' ? 'selected' : ''; ?>>🟢 Abierto (Pendiente)</option>
-                        <option value="En Proceso" <?php echo $ticket['status'] == 'En Proceso' ? 'selected' : ''; ?>>🟡 En Proceso</option>
-                        <option value="Resuelto" <?php echo $ticket['status'] == 'Resuelto' ? 'selected' : ''; ?>>✅ Resuelto</option>
-                        <option value="Cerrado" <?php echo $ticket['status'] == 'Cerrado' ? 'selected' : ''; ?>>⚪ Cerrado</option>
-                    </select>
-                    <button type="submit" name="update_status" class="btn btn-outline" style="width: 100%; justify-content: center;">
-                        <i class="fa-solid fa-arrows-rotate"></i> Actualizar Estado
+                <label for="reply-message" class="ticket-composer-label">Mensaje</label>
+                <textarea id="reply-message" name="message" class="form-control" maxlength="10000" rows="4" placeholder="Escribe un mensaje…" required></textarea>
+                <div class="ticket-composer-actions">
+                    <button type="submit" name="send_reply" class="btn btn-primary">
+                        <span class="ticket-composer-recipient"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Enviar respuesta</span>
+                        <span class="ticket-composer-private"><i class="fa-solid fa-lock" aria-hidden="true"></i> Guardar nota interna</span>
                     </button>
-                </form>
-            </div>
-
-            <div class="card" style="padding: 1.4rem;">
-                <h4 class="detail-box-label" style="margin-bottom: 1rem;"><i class="fa-solid fa-bolt"></i> Acciones Rápidas</h4>
-                <div style="display: flex; flex-direction: column; gap: 8px;">
-                    <a href="mailto:<?php echo htmlspecialchars($ticket['client_email']); ?>" class="btn btn-outline" style="font-size: 0.82rem; justify-content: flex-start;">
-                        <i class="fa-solid fa-envelope" style="color: #0284c7;"></i> Enviar Correo Directo
-                    </a>
-                    <a href="https://wa.me/<?php echo $wa_phone; ?>" target="_blank" rel="noopener noreferrer" class="btn btn-outline" style="font-size: 0.82rem; justify-content: flex-start;">
-                        <i class="fa-brands fa-whatsapp" style="color: #16a34a;"></i> Contactar por WhatsApp
-                    </a>
-                    <a href="tickets.php?search=<?php echo urlencode($ticket['client_email']); ?>" class="btn btn-outline" style="font-size: 0.82rem; justify-content: flex-start;">
-                        <i class="fa-solid fa-clock-rotate-left"></i> Historial del Cliente
-                    </a>
                 </div>
-            </div>
-        </div>
-
-    </div>
+            </form>
+        <?php endif; ?>
+    </section>
 
 <script data-admin-page-script>
-function toggleNotice(checkbox) {
-    const notice = document.getElementById('emailNotice');
-    notice.classList.toggle('is-internal', checkbox.checked);
-    if (checkbox.checked) {
-        notice.style.background = '#fffbe6';
-        notice.style.borderColor = '#fef08a';
-        notice.style.color = '#b45309';
-        notice.innerHTML = '<i class="fa-solid fa-lock"></i> <span><strong>Nota privada seleccionada:</strong> Este mensaje se guardará internamente para el equipo de soporte y <strong>NO se enviará por correo</strong>.</span>';
-    } else {
-        notice.style.background = '#f0f9ff';
-        notice.style.borderColor = '#bae6fd';
-        notice.style.color = '#0369a1';
-        notice.innerHTML = <?php echo json_encode('<i class="fa-solid fa-paper-plane" style="font-size: 1.1rem;"></i> <span>Al enviar esta respuesta, se despachará automáticamente un correo electrónico oficial a <strong style="text-decoration: underline;">' . htmlspecialchars($ticket['client_email'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</strong>.</span>', JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
-    }
-}
+(() => {
+    const button = document.querySelector('[data-ticket-copy]');
+    const reference = document.getElementById('ticket-reference');
+    const status = document.getElementById('ticket-copy-status');
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+        try {
+            await navigator.clipboard.writeText(reference.textContent.trim());
+            status.textContent = 'Radicado copiado';
+        } catch {
+            const selection = window.getSelection();
+            const range = document.createRange();
+            range.selectNodeContents(reference);
+            selection.removeAllRanges();
+            selection.addRange(range);
+            status.textContent = 'Radicado seleccionado';
+        }
+    });
+})();
+
 </script>
 <?php include 'layouts/footer.php'; ?>

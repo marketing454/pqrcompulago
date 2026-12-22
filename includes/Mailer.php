@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../vendor/autoload.php';
+require_once __DIR__ . '/ResendMail.php';
 
 /**
  * Clase Mailer - Gestión de Correos Profesionales
@@ -52,6 +53,14 @@ class Mailer {
         return self::send($to_email, $subject, $body);
     }
 
+    public static function sendPasswordRecovery(string $email, string $url): bool {
+        $safe_url = htmlspecialchars($url, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return self::send($email, 'Recupera tu contraseña de Compulago PQR',
+            "<p>Recibimos una solicitud para restablecer tu contraseña. El enlace vence en 30 minutos y se puede usar una sola vez.</p>"
+            . "<p><a href=\"$safe_url\">Restablecer contraseña</a></p><p>Si no lo solicitaste, puedes ignorar este mensaje.</p>",
+            "Restablece tu contraseña con este enlace de un solo uso, válido por 30 minutos:\n$url\n\nSi no lo solicitaste, puedes ignorar este mensaje.");
+    }
+
     private static function getTemplate($title, $content, $radicado) {
         return "
         <!DOCTYPE html>
@@ -95,18 +104,32 @@ class Mailer {
         </html>";
     }
 
-    private static function send($to, $subject, $message) {
+    public static function smtpConfigured(): bool {
+        return SMTP_PORT > 1 && SMTP_PASS !== '' && filter_var(MAIL_FROM_EMAIL, FILTER_VALIDATE_EMAIL);
+    }
+
+    public static function configured(): bool {
+        return ResendMail::settings() !== null || self::smtpConfigured();
+    }
+
+    private static function send($to, $subject, $message, ?string $plain_text = null) {
         if (preg_match('/[\r\n]/', $to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
             error_log('Rejected invalid email recipient.');
             return false;
         }
 
-        if (SMTP_PASS === '' || !filter_var(MAIL_FROM_EMAIL, FILTER_VALIDATE_EMAIL)) {
-            error_log('SMTP is not configured with a valid Resend credential and sender.');
-            return false;
-        }
-
         try {
+            $plain_text ??= html_entity_decode(strip_tags($message), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $resend = ResendMail::settings();
+            if ($resend !== null) {
+                ResendMail::send($resend, $to, $subject, $message, $plain_text);
+                return true;
+            }
+            if (!self::smtpConfigured()) {
+                error_log('Mail transport has not been configured.');
+                return false;
+            }
+
             $mailer = new \PHPMailer\PHPMailer\PHPMailer(true);
             $mailer->isSMTP();
             $mailer->Host = SMTP_HOST;
@@ -129,11 +152,11 @@ class Mailer {
             $mailer->isHTML(true);
             $mailer->Subject = $subject;
             $mailer->Body = $message;
-            $mailer->AltBody = html_entity_decode(strip_tags($message), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $mailer->AltBody = $plain_text;
 
             return $mailer->send();
         } catch (Throwable $e) {
-            error_log('Resend SMTP delivery failed: ' . $e->getMessage());
+            error_log('Email submission failed: ' . get_class($e));
             return false;
         }
     }

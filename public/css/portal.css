@@ -34,11 +34,11 @@
     text-decoration: none;
 }
 
-.portal-brand strong {
-    font-size: 1.5rem;
-    font-weight: 800;
-    letter-spacing: -0.055em;
-    line-height: 1.15;
+.portal-brand img {
+    display: block;
+    width: 275px;
+    height: 85px;
+    object-fit: contain;
 }
 
 .portal-brand span {
@@ -598,7 +598,7 @@
     .portal-header-inner, .portal-shell, .portal-footer { width: calc(100% - 32px); }
     .portal-header-inner { min-height: 64px; flex-wrap: wrap; gap: 2px 12px; padding-block: 7px; }
     .portal-brand span { display: none; }
-    .portal-brand strong { font-size: 1.25rem; }
+    .portal-brand img { width: 124px; height: 44px; }
     .portal-nav { gap: 12px; }
     .portal-nav a { font-size: 0.8125rem; }
     .portal-intro { padding-block: 18px 20px; }
@@ -632,6 +632,10 @@
     .pqr-portal .search-card-container { padding: 20px 16px; }
 }
 
+.pqr-portal {--portal-frame:#f1f5f3;--portal-line:#d6e1db;--portal-selected:#e3f3e8;--portal-focus:#245d43;--portal-accent:#a4e3b6}
+.portal-form-panel,.pqr-portal .search-card-container {border:1px solid var(--portal-line);border-top:4px solid #194c39;border-radius:16px;background:white;box-shadow:0 4px 18px #123e2910}
+.portal-form-panel {padding:clamp(1rem,3vw,2.5rem);min-width:0}
+@media(max-width:600px){.portal-form-panel .form-grid {grid-template-columns:minmax(0,1fr)}.portal-form-panel :is(input,textarea,select){font-size:1rem;max-width:100%}}
 @media (prefers-reduced-motion: reduce) {
     .pqr-portal *, .pqr-portal *::before, .pqr-portal *::after {
         animation-duration: 0.01ms !important;

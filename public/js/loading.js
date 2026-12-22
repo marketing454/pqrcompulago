@@ -3,6 +3,8 @@
 
     let hideTimer = null;
     let showFrame = null;
+    let navigationTimer = null;
+    let navigationButton = null;
 
     function createLoader() {
         if (!document.body) return null;
@@ -43,6 +45,8 @@
         const loader = getLoader();
         if (!loader) return null;
 
+        clearTimeout(navigationTimer);
+        navigationTimer = null;
         clearTimeout(hideTimer);
         if (showFrame !== null) {
             cancelAnimationFrame(showFrame);
@@ -58,6 +62,11 @@
     }
 
     function hide() {
+        clearTimeout(navigationTimer);
+        navigationTimer = null;
+        restoreButton(navigationButton);
+        navigationButton = null;
+
         const loader = getLoader();
         if (!loader) return;
 
@@ -137,12 +146,17 @@
         delete button.dataset.pqrLoading;
     }
 
+    function showForNavigation(message) {
+        show(message);
+        navigationTimer = setTimeout(hide, 10000);
+    }
+
     function isInternalNavigation(event, link) {
         if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
             return false;
         }
 
-        if (link.hasAttribute('download') || link.target === '_blank' || link.target === '_parent' || link.target === '_top') {
+        if (link.hasAttribute('download') || link.hasAttribute('data-ticket-preview') || (link.target && link.target !== '_self')) {
             return false;
         }
 
@@ -170,30 +184,37 @@
         return true;
     }
 
-    document.addEventListener('click', event => {
+    window.addEventListener('click', event => {
         if (!(event.target instanceof Element)) return;
 
         const link = event.target.closest('a[href]');
         if (link && isInternalNavigation(event, link)) {
-            show(link.dataset.loadingMessage || 'Cargando página...');
+            showForNavigation(link.dataset.loadingMessage || 'Cargando página...');
         }
     });
 
-    document.addEventListener('submit', event => {
+    window.addEventListener('submit', event => {
         if (event.defaultPrevented || !(event.target instanceof HTMLFormElement)) return;
 
         const form = event.target;
-        if (form.dataset.loadingSkip === 'true' || form.dataset.loadingHandled === 'true') return;
+        const submitter = event.submitter;
+        const method = submitter?.getAttribute('formmethod') || form.method;
+        const target = submitter?.getAttribute('formtarget') || form.target;
+        if (method.toLowerCase() === 'dialog' || (target && target !== '_self')
+            || form.dataset.loadingSkip === 'true' || form.dataset.loadingHandled === 'true') return;
 
-        const submitter = event.submitter || form.querySelector('button[type="submit"], input[type="submit"]');
-        if (submitter) {
-            setButtonLoading(submitter, form.querySelector('input[type="file"]') ? 'Subiendo...' : 'Procesando...');
+        const hasFiles = Boolean(form.querySelector('input[type="file"]'));
+        // A named submit button must remain enabled so its action is included in the request.
+        if (submitter && !submitter.name) {
+            navigationButton = submitter;
+            setButtonLoading(submitter, hasFiles ? 'Subiendo...' : 'Procesando...');
         }
 
-        show(form.querySelector('input[type="file"]') ? 'Subiendo archivos...' : 'Procesando solicitud...');
+        showForNavigation(hasFiles ? 'Subiendo archivos...' : 'Procesando solicitud...');
     });
 
     window.addEventListener('pageshow', hide);
+    document.addEventListener('pqr:moduleleave', hide);
     document.addEventListener('DOMContentLoaded', getLoader);
 
     window.PqrLoading = {

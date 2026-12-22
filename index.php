@@ -1,6 +1,10 @@
 <?php
 require_once 'includes/bootstrap.php';
 $show_search = ($_GET['modo'] ?? '') === 'consultar';
+$search_reference = $show_search ? ($_GET['radicado'] ?? '') : '';
+if (!is_string($search_reference) || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9-]{7,29}\z/', $search_reference)) {
+    $search_reference = '';
+}
 $request_types = [
     'Petición' => ['Petición', 'fa-paper-plane'],
     'Cotización' => ['Cotización', 'fa-file-invoice-dollar'],
@@ -26,13 +30,15 @@ $request_types = [
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="public/css/style.css">
     <link rel="stylesheet" href="public/css/loading.css">
-    <link rel="stylesheet" href="public/css/portal.css">
+    <link rel="stylesheet" href="public/css/portal.css?v=<?= filemtime(__DIR__ . '/public/css/portal.css') ?>">
+    <link rel="stylesheet" href="public/css/pixel-select.css">
+    <script src="public/js/pixel-select.js" defer></script>
 </head>
 <body class="pqr-portal">
     <header class="portal-header">
         <div class="portal-header-inner">
             <a class="portal-brand" href="index.php" aria-label="Compulago, atención al cliente">
-                <strong>Compulago</strong>
+                <img src="public/images/compulago-logo.svg" width="275" height="85" alt="Compulago">
                 <span>Atención al cliente</span>
             </a>
             <nav class="portal-nav" aria-label="Atención al cliente">
@@ -266,7 +272,7 @@ $request_types = [
                 <div class="search-input-box">
                     <div class="form-group">
                         <label for="pqrQueryInput">Número de radicado</label>
-                        <input type="text" id="pqrQueryInput" data-validate="reference" placeholder="PQR-2026-XXXXXXXX" required autocomplete="off" maxlength="30">
+                        <input type="text" id="pqrQueryInput" data-validate="reference" placeholder="PQR-2026-XXXXXXXX" value="<?= htmlspecialchars($search_reference, ENT_QUOTES, 'UTF-8') ?>" required autocomplete="off" maxlength="30">
                     </div>
                     <div class="form-group">
                         <label for="pqrVerificationInput">Correo o documento registrado</label>

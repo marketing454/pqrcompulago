@@ -1,0 +1,145 @@
+/* Pixel Select adaptation for the platform's native form controls. */
+:is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple]) {
+    --px-select-surface: #fff;
+    --px-select-ink: #162e25;
+    --px-select-line: #a6b6ad;
+    --px-select-accent: #167450;
+    --px-select-hover: #e5f4eb;
+    --px-select-selected: #eff8f2;
+    appearance: auto;
+    min-height: 2.625rem;
+    max-width: 100%;
+    padding: 0.48rem 0.68rem;
+    border: 1px solid var(--px-select-line);
+    border-radius: 0.625rem;
+    background: var(--px-select-surface);
+    color: var(--px-select-ink);
+    cursor: pointer;
+}
+
+:is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple]):enabled:hover {
+    border-color: var(--px-select-accent);
+}
+
+:is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple]):focus-visible {
+    outline: 2px solid var(--px-select-accent);
+    outline-offset: 2px;
+}
+
+:is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple])[aria-invalid="true"] {
+    border-color: var(--danger, #a23623);
+}
+
+:is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple]):disabled {
+    background: #f2f4f2;
+    color: #59675f;
+    cursor: not-allowed;
+}
+
+@supports (appearance: base-select) and selector(select::picker(select)) {
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) {
+        appearance: base-select;
+        align-items: center;
+        gap: 0.5rem;
+        vertical-align: middle;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size])::picker(select) {
+        appearance: base-select;
+        max-height: min(18rem, 45dvh);
+        margin-block: 0.35rem;
+        padding: 0.3rem;
+        border: 1px solid var(--px-select-line);
+        border-radius: 0.75rem;
+        background: var(--px-select-surface);
+        color: var(--px-select-ink);
+        box-shadow: 0 12px 28px rgb(18 45 33 / 16%);
+        overscroll-behavior: contain;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size])::picker-icon {
+        content: '';
+        flex: none;
+        width: 0.75rem;
+        height: 0.5rem;
+        margin-inline-start: auto;
+        background: var(--px-select-accent);
+        clip-path: polygon(0 0, 17% 0, 17% 25%, 34% 25%, 34% 50%, 67% 50%, 67% 25%, 83% 25%, 83% 0, 100% 0, 100% 25%, 83% 25%, 83% 50%, 67% 50%, 67% 75%, 50% 75%, 50% 100%, 34% 100%, 34% 75%, 17% 75%, 17% 50%, 0 50%);
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]):open {
+        border-color: var(--px-select-accent);
+        box-shadow: 0 0 0 3px rgb(22 116 80 / 13%);
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]):open::picker-icon {
+        rotate: 180deg;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) > button {
+        min-width: 0;
+        overflow: hidden;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: inherit;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) selectedcontent {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) option {
+        gap: 0.55rem;
+        min-height: 2.3rem;
+        padding: 0.4rem 0.6rem;
+        border-radius: 0.4rem;
+        color: var(--px-select-ink);
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) option:checked {
+        background: var(--px-select-selected);
+        font-weight: 650;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) option:enabled:is(:hover, :focus-visible) {
+        background: radial-gradient(circle, rgb(22 116 80 / 18%) 1px, transparent 1px) right center / 6px 6px,
+            var(--px-select-hover);
+        outline: 1px solid rgb(22 116 80 / 25%);
+        outline-offset: -1px;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) option:disabled {
+        color: #647268;
+    }
+
+    :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]) option::checkmark {
+        content: '';
+        order: 1;
+        flex: none;
+        width: 0.8rem;
+        height: 0.75rem;
+        margin-inline-start: auto;
+        background: var(--px-select-accent);
+        clip-path: polygon(0 40%, 25% 40%, 25% 60%, 40% 60%, 40% 40%, 55% 40%, 55% 20%, 70% 20%, 70% 0, 100% 0, 100% 20%, 85% 20%, 85% 40%, 70% 40%, 70% 60%, 55% 60%, 55% 80%, 40% 80%, 40% 100%, 25% 100%, 25% 80%, 10% 80%, 10% 60%, 0 60%);
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size])::picker-icon {
+            transition: rotate 150ms cubic-bezier(.22, 1, .36, 1);
+        }
+
+        :is(.pqr-admin, .pqr-portal, .admin-login) select:not([multiple], [size]):open::picker(select) {
+            animation: pixel-picker-in 155ms cubic-bezier(.22, 1, .36, 1);
+        }
+
+        @keyframes pixel-picker-in {
+            from { opacity: 0; scale: 0.98; }
+            to { opacity: 1; scale: 1; }
+        }
+    }
+}

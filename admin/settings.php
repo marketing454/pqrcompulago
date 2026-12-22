@@ -1,85 +1,69 @@
 <?php
 require_once __DIR__ . '/../includes/bootstrap.php';
 require_admin();
+require_once __DIR__ . '/../includes/Mailer.php';
 
-$page_title = "Configuración del Sistema";
-$success = '';
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
-        http_response_code(403);
-        exit('Solicitud no válida.');
+$page_title = 'Configuración';
+$config = ['Organización' => 'Compulago S.A.S.', 'Dirección del portal' => SITE_URL, 'Alerta de seguimiento' => '48 horas'];
+$mail_status = 'Sin configurar';
+$mail_ready = false;
+if (admin_can('settings')) {
+    try {
+        $resend_configured = ResendMail::settings() !== null;
+        $mail_ready = $resend_configured || Mailer::smtpConfigured();
+        $mail_status = $resend_configured ? 'Resend API configurada' : ($mail_ready ? 'SMTP configurado' : 'Sin configurar');
+    } catch (Throwable $exception) {
+        $mail_status = 'Configuración no disponible';
     }
-
-    $success = "La configuración no se modifica desde esta pantalla todavía.";
 }
+$whatsapp_enabled = WHATSAPP_TOKEN !== '' && WHATSAPP_PHONE_ID !== '';
 
 include 'layouts/head.php';
 include 'layouts/sidebar.php';
 ?>
-
 <main class="main-content">
     <?php include 'layouts/topnav.php'; ?>
 
-    <?php if ($success): ?>
-        <div class="card" style="background: #f0fdf4; color: #166534; border: 1.5px solid #bbf7d0; padding: 12px 18px; margin-bottom: 1.5rem;">
-            <i class="fa-solid fa-circle-check"></i> <?php echo $success; ?>
-        </div>
-    <?php endif; ?>
-
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
-        
-        <!-- Tarjeta Parámetros Generales -->
-        <div class="card">
-            <div class="card-header-flex">
-                <h3 class="card-header-title">Parámetros de la Plataforma</h3>
-                <span class="system-pill" style="font-size: 0.72rem;">General</span>
+    <section class="card" aria-labelledby="settings-account">
+        <div class="card-header-flex settings-account-header">
+            <div>
+                <h2 class="card-header-title" id="settings-account">Mi cuenta</h2>
+                <p class="module-note">Actualiza la contraseña con la que entras al panel.</p>
             </div>
-            <form method="POST">
-                <?php echo csrf_input(); ?>
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>Nombre Institucional</label>
-                    <input type="text" class="form-control" value="Compulago S.A.S. - Sistema de PQRS" readonly>
-                </div>
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>URL del Sitio Web</label>
-                    <input type="text" class="form-control" value="<?php echo htmlspecialchars(SITE_URL, ENT_QUOTES, 'UTF-8'); ?>" readonly>
-                </div>
-                <div class="form-group" style="margin-bottom: 1rem;">
-                    <label>Límite Horas SLA (Alerta de Vencimiento)</label>
-                    <input type="number" class="form-control" value="48">
-                </div>
-                <button type="submit" class="btn btn-primary" style="margin-top: 0.5rem;">
-                    <i class="fa-solid fa-floppy-disk"></i> Guardar Ajustes
-                </button>
-            </form>
+            <a href="change_password.php" class="btn btn-primary" target="_blank" rel="noopener noreferrer" aria-label="Cambiar contraseña (abre en otra pestaña)">
+                Cambiar contraseña <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+            </a>
         </div>
+    </section>
 
-        <!-- Tarjeta Integraciones -->
-        <div class="card">
-            <div class="card-header-flex">
-                <h3 class="card-header-title">Canales Omnicanal (Email & WhatsApp)</h3>
-                <span class="system-pill" style="font-size: 0.72rem;">Integraciones</span>
-            </div>
-            <div style="display: flex; flex-direction: column; gap: 1rem;">
-                <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 1rem; border-radius: var(--radius-sm);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="font-size: 0.9rem;"><i class="fa-solid fa-envelope" style="color: var(--primary);"></i> Servidor SMTP</strong>
-                        <span class="status-badge bg-resolved">Configurado</span>
-                    </div>
-                     <p style="font-size: 0.78rem; color: var(--text-muted);">Host: <?php echo htmlspecialchars(SMTP_HOST, ENT_QUOTES, 'UTF-8'); ?> (Puerto: <?php echo (int)SMTP_PORT; ?>)</p>
+    <?php if (admin_can('settings')): ?>
+    <div class="module-grid">
+        <section class="card" aria-labelledby="settings-platform">
+            <header class="card-header-flex"><h2 class="card-header-title" id="settings-platform">Plataforma</h2></header>
+            <dl class="settings-list">
+                <?php foreach ($config as $label => $value): ?>
+                    <div><dt><?= $label ?></dt><dd><?= htmlspecialchars($value, ENT_QUOTES, 'UTF-8') ?></dd></div>
+                <?php endforeach; ?>
+            </dl>
+        </section>
+        <section class="card" aria-labelledby="settings-channels">
+            <header class="card-header-flex"><h2 class="card-header-title" id="settings-channels">Canales de notificación</h2></header>
+            <dl class="settings-list">
+                <div>
+                    <dt>Correo electrónico</dt>
+                    <dd class="settings-email">
+                        <span class="status-badge <?= $mail_ready ? 'bg-resolved' : 'bg-danger' ?>"><?= $mail_status ?></span>
+                        <?php if (($_SESSION['admin_role'] ?? '') === 'superadmin'): ?>
+                            <a href="resend_settings.php" class="btn btn-outline">Configurar Resend <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a>
+                        <?php endif; ?>
+                    </dd>
                 </div>
-
-                <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 1rem; border-radius: var(--radius-sm);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <strong style="font-size: 0.9rem;"><i class="fa-brands fa-whatsapp" style="color: #16a34a;"></i> Meta WhatsApp Cloud API</strong>
-                        <span class="status-badge bg-process">Listo para Token</span>
-                    </div>
-                    <p style="font-size: 0.78rem; color: var(--text-muted);">Envío de confirmaciones automáticas de radicado y respuestas al cliente.</p>
+                <div>
+                    <dt>WhatsApp</dt>
+                    <dd><span class="status-badge <?= $whatsapp_enabled ? 'bg-resolved' : 'bg-danger' ?>"><?= $whatsapp_enabled ? 'Configurado' : 'Sin configurar' ?></span></dd>
                 </div>
-            </div>
-        </div>
-
+            </dl>
+        </section>
     </div>
-
+    <?php endif; ?>
 <?php include 'layouts/footer.php'; ?>

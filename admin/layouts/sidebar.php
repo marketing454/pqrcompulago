@@ -1,102 +1,74 @@
 <?php
 $current_page = basename($_SERVER['PHP_SELF']);
-
-// Obtener conteo de tickets abiertos para la insignia
+$active_page = $current_page === 'view_ticket.php' ? 'tickets.php' : $current_page;
 $open_count = 0;
-if (isset($pdo)) {
+if (admin_can('tickets.read')) {
     try {
         $open_count = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE status = 'Abierto'")->fetchColumn();
-    } catch (Exception $e) {}
+    } catch (PDOException $exception) {
+        error_log('Unable to count open requests: ' . $exception->getMessage());
+    }
 }
+
+$operations = array_filter([
+    'dashboard.php' => ['Vista general', 'fa-chart-line', 'dashboard'],
+    'tickets.php' => ['Solicitudes', 'fa-inbox', 'tickets.read'],
+    'clients.php' => ['Clientes', 'fa-address-book', 'clients'],
+    'reports.php' => ['Reportes', 'fa-chart-simple', 'reports'],
+], static fn(array $entry): bool => admin_can($entry[2]));
+$administration = [];
+if (($_SESSION['admin_role'] ?? '') === 'superadmin') {
+    $administration = [
+        'users.php' => ['Usuarios', 'fa-users'],
+        'roles.php' => ['Roles y permisos', 'fa-user-shield'],
+    ];
+}
+$portal = [
+    '../index.php#viewCreate' => ['Radicar PQR', 'fa-file-circle-plus'],
+    '../index.php?modo=consultar#viewSearch' => ['Consultar PQR', 'fa-magnifying-glass'],
+];
+$settings_active = in_array($active_page, ['settings.php', 'resend_settings.php'], true);
 ?>
+<a class="admin-skip" href="#admin-content">Ir al contenido</a>
 <aside class="sidebar">
     <div class="sidebar-header">
-        <div class="sidebar-logo">
-            <img src="https://compulago.b-cdn.net/Logo-Compulago/SVG/SVG%20LOGO%20BLACK.svg" alt="Compulago" style="height: 22px; max-width: 140px; filter: brightness(0) invert(1);">
-        </div>
-        <span class="sidebar-badge" style="font-size: 0.7rem; padding: 2px 7px;">PQR v2.5</span>
+        <a class="sidebar-logo" href="<?= admin_home() ?>">
+            <span class="sidebar-logo-plate">
+                <img src="../public/images/compulago-logo.svg" width="589" height="127" alt="Compulago">
+            </span>
+            <small>Gestión de PQR</small>
+        </a>
+        <button type="button" class="admin-menu-toggle btn btn-outline" aria-expanded="true" aria-controls="admin-nav-panel" hidden>
+            <i class="fa-solid fa-bars" aria-hidden="true"></i> Menú
+        </button>
     </div>
-
-    <nav class="sidebar-menu">
-        <div class="menu-category-label">Operaciones</div>
-        
-        <a href="dashboard.php" class="menu-item <?php echo $current_page == 'dashboard.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-chart-pie"></i>
-                <span>Dashboard</span>
-            </div>
-        </a>
-
-        <a href="tickets.php" class="menu-item <?php echo $current_page == 'tickets.php' || $current_page == 'view_ticket.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-ticket-simple"></i>
-                <span>Tickets PQRS</span>
-            </div>
-            <?php if ($open_count > 0): ?>
-                <span style="background: var(--danger); color: white; font-size: 0.72rem; padding: 2px 7px; border-radius: 9999px; font-weight: 800;">
-                    <?php echo $open_count; ?>
-                </span>
-            <?php endif; ?>
-        </a>
-
-        <a href="clients.php" class="menu-item <?php echo $current_page == 'clients.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-users"></i>
-                <span>Directorio Clientes</span>
-            </div>
-        </a>
-
-        <a href="reports.php" class="menu-item <?php echo $current_page == 'reports.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-chart-simple"></i>
-                <span>Reportes & SLA</span>
-            </div>
-        </a>
-
-        <div class="menu-category-label">Administración</div>
-        
-        <?php if (isset($_SESSION['admin_role']) && $_SESSION['admin_role'] === 'superadmin'): ?>
-        <a href="users.php" class="menu-item <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-user-gear"></i>
-                <span>Agentes & Roles</span>
-            </div>
-        </a>
-        <?php endif; ?>
-
-        <a href="settings.php" class="menu-item <?php echo $current_page == 'settings.php' ? 'active' : ''; ?>">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-sliders"></i>
-                <span>Configuración</span>
-            </div>
-        </a>
-
-        <div class="menu-category-label">Accesos rápidos</div>
-
-        <a href="../index.php#viewCreate" class="menu-item menu-item-quick-link">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i>
-                <span>Realizar una PQR</span>
-            </div>
-        </a>
-
-        <a href="../index.php?modo=consultar#viewSearch" class="menu-item menu-item-quick-link">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                <span>Consultar una PQR</span>
-            </div>
-        </a>
-    </nav>
-
-    <div class="sidebar-footer">
-        <form method="POST" action="logout.php" style="margin: 0;">
-            <?php echo csrf_input(); ?>
-            <button type="submit" class="menu-item" style="width: 100%; color: #f87171; background: transparent; border: 0; font-family: inherit; text-align: left;">
-            <div class="menu-item-left">
-                <i class="fa-solid fa-arrow-right-from-bracket"></i>
-                <span>Cerrar Sesión</span>
-            </div>
-            </button>
-        </form>
+    <div class="admin-nav-panel" id="admin-nav-panel">
+        <nav class="sidebar-menu" aria-label="Módulos del panel">
+            <?php foreach (['Operaciones' => $operations, 'Portal de clientes' => $portal, 'Administración' => $administration] as $group => $entries): ?>
+                <?php if (!$entries) continue; ?>
+                <p class="menu-category-label"><?= $group ?></p>
+                <?php foreach ($entries as $href => [$label, $icon]): ?>
+                    <a href="<?= $href === 'tickets.php' ? 'tickets.php?queue=pending' : $href ?>" class="menu-item<?= $active_page === $href ? ' active' : '' ?>"<?= $active_page === $href ? ' aria-current="page"' : '' ?><?= $group === 'Portal de clientes' ? ' target="_blank" rel="noopener noreferrer" aria-label="' . $label . ' (abre en otra pestaña)"' : '' ?>>
+                        <span class="menu-item-left"><i class="fa-solid <?= $icon ?>" aria-hidden="true"></i><?= $label ?></span>
+                        <?php if ($href === 'tickets.php' && $open_count > 0): ?>
+                            <span class="nav-count" aria-label="<?= $open_count ?> abiertas"><?= $open_count ?></span>
+                        <?php elseif ($group === 'Portal de clientes'): ?>
+                            <i class="fa-solid fa-arrow-up-right-from-square menu-external-icon" aria-hidden="true"></i>
+                        <?php endif; ?>
+                    </a>
+                <?php endforeach; ?>
+            <?php endforeach; ?>
+        </nav>
+        <div class="sidebar-footer">
+            <a href="settings.php" class="sidebar-settings menu-item<?= $settings_active ? ' active' : '' ?>"<?= $settings_active ? ' aria-current="page"' : '' ?>>
+                <span class="menu-item-left"><i class="fa-solid fa-sliders" aria-hidden="true"></i>Configuración</span>
+            </a>
+            <form method="post" action="logout.php">
+                <?= csrf_input() ?>
+                <button type="submit" class="menu-item sidebar-logout">
+                    <span class="menu-item-left"><i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>Cerrar sesión</span>
+                </button>
+            </form>
+        </div>
     </div>
 </aside>
